@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
-import { useSearchParams } from "next/navigation"
 import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useFraudHeaders } from "@/components/providers/fraud-context-provider"
@@ -36,7 +35,6 @@ const breakdown = [
 ]
 
 export default function QuarterlyPage() {
-  const searchParams = useSearchParams()
   const { userId } = useAuth()
   const { getHeaders } = useFraudHeaders()
   const upsertPeriod = useMutation(api.periods.upsertPeriod)
@@ -57,15 +55,16 @@ export default function QuarterlyPage() {
   }, [])
 
   useEffect(() => {
-    const queryTaxYear = searchParams.get("taxYear")
-    const queryPeriod = searchParams.get("period")
+    const params = new URLSearchParams(window.location.search)
+    const queryTaxYear = params.get("taxYear")
+    const queryPeriod = params.get("period")
     if (queryTaxYear === "2025-26" || queryTaxYear === "2026-27") {
       setTaxYear(queryTaxYear)
     }
     if (queryPeriod === "Q1" || queryPeriod === "Q2" || queryPeriod === "Q3" || queryPeriod === "Q4") {
       setPeriod(queryPeriod)
     }
-  }, [searchParams])
+  }, [])
 
   const submitQuarterly = async () => {
     const payload = {
