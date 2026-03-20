@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 
 import { ClerkProvider } from '@clerk/nextjs'
 import ConvexClientProvider from '@/components/ConvexClientProvider'
+import { FraudContextProvider } from "@/components/providers/fraud-context-provider";
 
 
 const geistSans = Geist({
@@ -40,7 +41,9 @@ export default function RootLayout({
         >
           <ClerkProvider>
             <ConvexClientProvider>
-              {children}
+              <FraudContextProvider>
+                {children}
+              </FraudContextProvider>
             </ConvexClientProvider>
           </ClerkProvider>
         </ThemeProvider>

@@ -2,27 +2,17 @@
 
 import * as React from "react"
 import {
-  IconCamera,
-  IconChartBar,
-  IconDashboard,
-  IconDatabase,
-  IconMessageCircle,
-  IconFileAi,
-  IconFileDescription,
-  IconFileWord,
-  IconFolder,
-  IconHelp,
-  IconInnerShadowTop,
-  IconListDetails,
-  IconReport,
-  IconSearch,
+  IconBolt,
+  IconBuildingStore,
+  IconChecklist,
+  IconCoins,
+  IconFileText,
+  IconReceiptPound,
+  IconRobot,
   IconSettings,
-  IconUsers,
-  IconSparkles,
-  IconBrandOpenai,
+  IconUsersGroup,
 } from "@tabler/icons-react"
 
-import { NavDocuments } from "@/app/dashboard/nav-documents"
 import { NavMain } from "@/app/dashboard/nav-main"
 import { NavSecondary } from "@/app/dashboard/nav-secondary"
 import { NavUser } from "@/app/dashboard/nav-user"
@@ -42,48 +32,46 @@ import Link from "next/link"
 const data = {
   navMain: [
     {
-      title: "Dashboard",
+      title: "Overview",
       url: "/dashboard",
-      icon: IconDashboard,
+      icon: IconBuildingStore,
     },
     {
-      title: "Payment gated",
-      url: "/dashboard/payment-gated",
-      icon: IconSparkles,
+      title: "Transactions",
+      url: "/dashboard/transactions",
+      icon: IconReceiptPound,
+    },
+    {
+      title: "Quarterly",
+      url: "/dashboard/quarterly",
+      icon: IconChecklist,
+    },
+    {
+      title: "Tax Estimate",
+      url: "/dashboard/tax-estimate",
+      icon: IconCoins,
+    },
+    {
+      title: "Year End",
+      url: "/dashboard/year-end",
+      icon: IconFileText,
+    },
+    {
+      title: "Agents",
+      url: "/dashboard/agents",
+      icon: IconUsersGroup,
+    },
+    {
+      title: "Settings",
+      url: "/dashboard/settings",
+      icon: IconSettings,
     },
   ],
   navSecondary: [
     {
-      title: "Settings",
-      url: "#",
-      icon: IconSettings,
-    },
-    {
-      title: "Get Help",
-      url: "#",
-      icon: IconHelp,
-    },
-    {
-      title: "Search",
-      url: "#",
-      icon: IconSearch,
-    },
-  ],
-  documents: [
-    {
-      name: "Data Library",
-      url: "#",
-      icon: IconDatabase,
-    },
-    {
-      name: "Reports",
-      url: "#",
-      icon: IconReport,
-    },
-    {
-      name: "Word Assistant",
-      url: "#",
-      icon: IconFileWord,
+      title: "Onboarding",
+      url: "/dashboard/onboarding",
+      icon: IconBolt,
     },
   ],
 }
@@ -109,7 +97,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={data.navMain} />
-        <NavDocuments items={data.documents} />
         <NavSecondary items={data.navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>

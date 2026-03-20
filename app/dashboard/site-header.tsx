@@ -5,12 +5,23 @@ import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 
 function getPageTitle(pathname: string): string {
-  // Handle exact matches first
   switch (pathname) {
     case "/dashboard":
-      return "Dashboard"
-    case "/dashboard/payment-gated":
-      return "Payment gated"
+      return "Overview"
+    case "/dashboard/onboarding":
+      return "Onboarding"
+    case "/dashboard/transactions":
+      return "Transactions"
+    case "/dashboard/quarterly":
+      return "Quarterly"
+    case "/dashboard/tax-estimate":
+      return "Tax Estimate"
+    case "/dashboard/year-end":
+      return "Year End"
+    case "/dashboard/agents":
+      return "Agents"
+    case "/dashboard/settings":
+      return "Settings"
     default:
       return "Page"
   }
