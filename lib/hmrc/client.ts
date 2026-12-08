@@ -5,7 +5,7 @@ const HMRC_BASE = {
   production: "https://api.service.hmrc.gov.uk",
 } as const;
 
-function getEnvironment(): HmrcEnvironment {
+export function getEnvironment(): HmrcEnvironment {
   return process.env.HMRC_ENVIRONMENT === "production" ? "production" : "sandbox";
 }
 
@@ -13,71 +13,90 @@ export function getHmrcBaseUrl() {
   return HMRC_BASE[getEnvironment()];
 }
 
-export function buildHmrcHeaders(token: string, extra?: Record<string, string>) {
-  const env = getEnvironment();
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    Authorization: `Bearer ${token}`,
-  };
-  if (env === "sandbox") {
-    headers["Gov-Test-Scenario"] = "STATEFUL";
+export class HmrcError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public errors: Array<{ code: string; message: string }> = [],
+  ) {
+    super(message);
   }
-  if (extra) {
-    for (const [key, value] of Object.entries(extra)) {
-      headers[key] = value;
-    }
-  }
-  return headers;
 }
 
-export async function hmrcFetch(path: string, init: RequestInit = {}) {
-  const baseUrl = getHmrcBaseUrl();
-  const response = await fetch(`${baseUrl}${path}`, init);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`HMRC ${response.status}: ${text}`);
+type HmrcRequest = {
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  path: string;
+  version: string; // e.g. "5.0" -> Accept: application/vnd.hmrc.5.0+json
+  token: string;
+  fraudHeaders: Record<string, string>;
+  body?: unknown;
+  // Sandbox only; ignored in production. Only send where the endpoint documents the scenario.
+  testScenario?: string;
+};
+
+export type HmrcResponse<T> = { status: number; data: T | null; correlationId: string | null };
+
+export async function hmrcRequest<T = unknown>(req: HmrcRequest): Promise<HmrcResponse<T>> {
+  const headers: Record<string, string> = {
+    ...req.fraudHeaders,
+    Accept: `application/vnd.hmrc.${req.version}+json`,
+    Authorization: `Bearer ${req.token}`,
+  };
+  if (req.body !== undefined) {
+    headers["Content-Type"] = "application/json";
   }
-  if (response.status === 204) {
-    return null;
+  if (getEnvironment() === "sandbox" && req.testScenario) {
+    headers["Gov-Test-Scenario"] = req.testScenario;
+  }
+  const response = await fetch(`${getHmrcBaseUrl()}${req.path}`, {
+    method: req.method,
+    headers,
+    body: req.body === undefined ? undefined : JSON.stringify(req.body),
+    cache: "no-store",
+  });
+  const correlationId = response.headers.get("X-CorrelationId");
+  const text = await response.text();
+  let json: unknown = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  }
+  if (!response.ok) {
+    const err = (json ?? {}) as { code?: string; message?: string; errors?: Array<{ code: string; message: string }> };
+    throw new HmrcError(response.status, err.code ?? `HTTP_${response.status}`, err.message ?? "HMRC request failed", err.errors ?? []);
+  }
+  return { status: response.status, data: json as T | null, correlationId };
+}
+
+async function tokenRequest(params: Record<string, string>) {
+  const response = await fetch(`${getHmrcBaseUrl()}/oauth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.HMRC_CLIENT_ID ?? "",
+      client_secret: process.env.HMRC_CLIENT_SECRET ?? "",
+      ...params,
+    }).toString(),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new HmrcError(response.status, "TOKEN_ERROR", `HMRC token request failed (${response.status})`);
   }
   return await response.json();
 }
 
 export async function exchangeToken(code: string) {
-  const baseUrl = getHmrcBaseUrl();
-  const body = new URLSearchParams({
+  return await tokenRequest({
     grant_type: "authorization_code",
-    client_id: process.env.HMRC_CLIENT_ID ?? "",
-    client_secret: process.env.HMRC_CLIENT_SECRET ?? "",
     redirect_uri: process.env.HMRC_REDIRECT_URI ?? "",
     code,
   });
-  const response = await fetch(`${baseUrl}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  if (!response.ok) {
-    throw new Error(`Token exchange failed: ${response.status}`);
-  }
-  return await response.json();
 }
 
 export async function refreshToken(refreshTokenValue: string) {
-  const baseUrl = getHmrcBaseUrl();
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    client_id: process.env.HMRC_CLIENT_ID ?? "",
-    client_secret: process.env.HMRC_CLIENT_SECRET ?? "",
-    refresh_token: refreshTokenValue,
-  });
-  const response = await fetch(`${baseUrl}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: body.toString(),
-  });
-  if (!response.ok) {
-    throw new Error(`Token refresh failed: ${response.status}`);
-  }
-  return await response.json();
+  return await tokenRequest({ grant_type: "refresh_token", refresh_token: refreshTokenValue });
 }

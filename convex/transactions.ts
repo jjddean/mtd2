@@ -72,6 +72,19 @@ export const listByBusiness = query({
   },
 });
 
+// Transactions dated within [fromDate, toDate] (ISO YYYY-MM-DD, inclusive) for the caller.
+export const listByDateRange = query({
+  args: { fromDate: v.string(), toDate: v.string() },
+  handler: async (ctx, { fromDate, toDate }) => {
+    const clerkUserId = await requireUserId(ctx);
+    const rows = await ctx.db
+      .query("transactions")
+      .withIndex("byClerk", (q) => q.eq("clerkUserId", clerkUserId))
+      .collect();
+    return rows.filter((row) => row.date >= fromDate && row.date <= toDate);
+  },
+});
+
 export const markReviewed = mutation({
   args: {
     transactionId: v.id("transactions"),

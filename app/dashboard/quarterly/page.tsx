@@ -1,10 +1,13 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import { useAuth } from "@clerk/nextjs"
-import { useMutation, useQuery } from "convex/react"
+import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useFraudHeaders } from "@/components/providers/fraud-context-provider"
+import { callHmrcRoute, formatGbp } from "@/lib/hmrc/browser"
+import { cumulativePeriod, currentTaxYear, isTaxYear, round2, type Quarter } from "@/lib/hmrc/tax-periods"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -26,102 +29,96 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
-const breakdown = [
-  { category: "Sales", income: 28000, expense: 0 },
-  { category: "Cost of goods sold", income: 0, expense: 9400 },
-  { category: "Motor costs", income: 0, expense: 1200 },
-  { category: "Office costs", income: 0, expense: 780 },
-  { category: "Professional fees", income: 0, expense: 430 },
-]
+function previousTaxYear(taxYear: string) {
+  const start = Number(taxYear.slice(0, 4)) - 1
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`
+}
 
 export default function QuarterlyPage() {
   const { userId } = useAuth()
   const { getHeaders } = useFraudHeaders()
-  const upsertPeriod = useMutation(api.periods.upsertPeriod)
-  const insertLog = useMutation(api.periods.insertLog)
-  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
-  const currentBusiness = businesses?.[0]
-  const [taxYear, setTaxYear] = useState("2025-26")
-  const [period, setPeriod] = useState("Q1")
+  const thisYear = currentTaxYear()
+  const taxYears = [previousTaxYear(thisYear), thisYear]
+  const [taxYear, setTaxYear] = useState(thisYear)
+  const [quarter, setQuarter] = useState<Quarter>("Q1")
   const [declarationAccepted, setDeclarationAccepted] = useState(false)
-  const [submissionReference, setSubmissionReference] = useState("")
-  const nino = currentBusiness?.nino ?? "QQ123456C"
-  const businessId = currentBusiness?.businessId ?? "XAIS12345678910"
+  const [result, setResult] = useState<{ kind: "ok" | "error"; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
 
-  const totals = useMemo(() => {
-    const totalIncome = breakdown.reduce((sum, item) => sum + item.income, 0)
-    const totalExpense = breakdown.reduce((sum, item) => sum + item.expense, 0)
-    return { totalIncome, totalExpense, netProfit: totalIncome - totalExpense }
-  }, [])
+  const period = cumulativePeriod(taxYear, quarter)
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
+  const periods = useQuery(api.periods.listByClerk, userId ? {} : "skip")
+  const rows = useQuery(
+    api.transactions.listByDateRange,
+    userId ? { fromDate: period.periodStartDate, toDate: period.periodEndDate } : "skip"
+  )
+  const business = businesses?.[0]
+  const existing = periods?.find((p) => p.periodKey === `${taxYear}-${quarter}`)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const queryTaxYear = params.get("taxYear")
     const queryPeriod = params.get("period")
-    if (queryTaxYear === "2025-26" || queryTaxYear === "2026-27") {
-      setTaxYear(queryTaxYear)
-    }
-    if (queryPeriod === "Q1" || queryPeriod === "Q2" || queryPeriod === "Q3" || queryPeriod === "Q4") {
-      setPeriod(queryPeriod)
-    }
+    if (queryTaxYear && isTaxYear(queryTaxYear)) setTaxYear(queryTaxYear)
+    if (queryPeriod === "Q1" || queryPeriod === "Q2" || queryPeriod === "Q3" || queryPeriod === "Q4") setQuarter(queryPeriod)
   }, [])
 
-  const submitQuarterly = async () => {
-    const payload = {
-      periodIncome: {
-        turnover: totals.totalIncome,
-        other: 0,
-      },
-      periodExpenses: {
-        consolidatedExpenses: totals.totalExpense,
-      },
+  useEffect(() => {
+    setResult(null)
+    setDeclarationAccepted(false)
+  }, [taxYear, quarter])
+
+  const breakdown = useMemo(() => {
+    const byCategory = new Map<string, { income: number; expense: number; count: number }>()
+    for (const row of rows ?? []) {
+      const key = row.category ?? "Uncategorised"
+      const entry = byCategory.get(key) ?? { income: 0, expense: 0, count: 0 }
+      entry.income += row.credit
+      entry.expense += row.debit
+      entry.count += 1
+      byCategory.set(key, entry)
     }
-    const response = await fetch("/api/hmrc/quarterly", {
+    return [...byCategory.entries()].map(([category, v]) => ({ category, ...v }))
+  }, [rows])
+
+  const totals = useMemo(() => {
+    const income = round2((rows ?? []).reduce((s, r) => s + r.credit, 0))
+    const expense = round2((rows ?? []).reduce((s, r) => s + r.debit, 0))
+    return { income, expense, profit: round2(income - expense) }
+  }, [rows])
+  const unreviewed = (rows ?? []).filter((r) => !r.reviewed).length
+
+  const blocker = !business?.businessId
+    ? "Complete onboarding and choose your HMRC business first."
+    : rows === undefined
+      ? "Loading transactions…"
+      : unreviewed > 0
+        ? `${unreviewed} transaction(s) in this period still need review.`
+        : ""
+
+  const submitQuarterly = async () => {
+    setBusy(true)
+    setResult(null)
+    const res = await callHmrcRoute<{ correlationId: string | null }>("/api/hmrc/quarterly", getHeaders, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-FPH-Context": JSON.stringify(getHeaders()),
-      },
-      body: JSON.stringify({
-        nino,
-        businessId,
-        taxYear,
-        periodId: period,
-        payload,
-      }),
+      body: { taxYear, quarter },
     })
-    if (response.ok) {
-      const reference = `HMRC-Q-${Date.now().toString().slice(-8)}`
-      setSubmissionReference(reference)
-      if (userId) {
-        await upsertPeriod({
-          businessId,
-          periodKey: `${taxYear}-${period}`,
-          taxYear,
-          period,
-          status: "submitted",
-          hmrcReference: reference,
-          payload,
-        })
-        await insertLog({
-          action: "quarterly_submitted",
-          entity: "period",
-          entityId: `${taxYear}-${period}`,
-          meta: { reference },
-        })
-      }
+    setBusy(false)
+    if (!res.ok) {
+      setResult({ kind: "error", text: res.message })
       return
     }
-    setSubmissionReference("Submission failed")
+    setResult({ kind: "ok", text: `Accepted by HMRC. Reference: ${res.data.correlationId ?? "none returned"}` })
   }
 
-  
   return (
     <div className="px-4 lg:px-6 grid gap-4">
       <Card>
         <CardHeader>
           <CardTitle>Quarterly update</CardTitle>
-          <CardDescription>Select period, review totals, then submit to HMRC.</CardDescription>
+          <CardDescription>
+            Updates are cumulative: totals run from the start of the tax year to the end of the chosen quarter.
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-3">
           <div className="grid gap-2">
@@ -131,67 +128,79 @@ export default function QuarterlyPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="2025-26">2025-26</SelectItem>
-                <SelectItem value="2026-27">2026-27</SelectItem>
+                {taxYears.map((ty) => (
+                  <SelectItem key={ty} value={ty}>{ty}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
           <div className="grid gap-2">
-            <Label>Period</Label>
-            <Select value={period} onValueChange={setPeriod}>
+            <Label>Quarter</Label>
+            <Select value={quarter} onValueChange={(v) => setQuarter(v as Quarter)}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="Q1">Q1</SelectItem>
-                <SelectItem value="Q2">Q2</SelectItem>
-                <SelectItem value="Q3">Q3</SelectItem>
-                <SelectItem value="Q4">Q4</SelectItem>
+                {(["Q1", "Q2", "Q3", "Q4"] as const).map((q) => (
+                  <SelectItem key={q} value={q}>{q}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
-          <div className="flex items-end">
-            <Badge variant="outline">{taxYear} · {period}</Badge>
+          <div className="flex flex-wrap items-end gap-2">
+            <Badge variant="outline">
+              {new Date(period.periodStartDate).toLocaleDateString("en-GB")} – {new Date(period.periodEndDate).toLocaleDateString("en-GB")}
+            </Badge>
+            {existing ? <Badge>{existing.status}{existing.hmrcReference ? ` · ${existing.hmrcReference}` : ""}</Badge> : null}
           </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>Income and expense breakdown</CardTitle>
+          <CardTitle>Income and expenses from your transactions</CardTitle>
+          <CardDescription>
+            {(rows ?? []).length} transaction(s) in this period.{" "}
+            <Link className="underline" href="/dashboard/transactions">Manage transactions</Link>
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Category</TableHead>
+                <TableHead className="text-right">Items</TableHead>
                 <TableHead className="text-right">Income</TableHead>
                 <TableHead className="text-right">Expense</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {breakdown.map((row) => (
+              {breakdown.length ? breakdown.map((row) => (
                 <TableRow key={row.category}>
                   <TableCell>{row.category}</TableCell>
-                  <TableCell className="text-right">{row.income.toFixed(2)}</TableCell>
-                  <TableCell className="text-right">{row.expense.toFixed(2)}</TableCell>
+                  <TableCell className="text-right">{row.count}</TableCell>
+                  <TableCell className="text-right">{formatGbp(row.income)}</TableCell>
+                  <TableCell className="text-right">{formatGbp(row.expense)}</TableCell>
                 </TableRow>
-              ))}
+              )) : (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-muted-foreground">No transactions in this period.</TableCell>
+                </TableRow>
+              )}
               <TableRow>
-                <TableCell className="font-medium">Totals</TableCell>
-                <TableCell className="text-right font-medium">{totals.totalIncome.toFixed(2)}</TableCell>
-                <TableCell className="text-right font-medium">{totals.totalExpense.toFixed(2)}</TableCell>
+                <TableCell className="font-medium" colSpan={2}>Turnover / expenses sent to HMRC</TableCell>
+                <TableCell className="text-right font-medium">{formatGbp(totals.income)}</TableCell>
+                <TableCell className="text-right font-medium">{formatGbp(totals.expense)}</TableCell>
               </TableRow>
               <TableRow>
-                <TableCell className="font-medium">Net profit</TableCell>
-                <TableCell className="text-right font-medium" colSpan={2}>
-                  {totals.netProfit.toFixed(2)}
-                </TableCell>
+                <TableCell className="font-medium" colSpan={2}>Net profit</TableCell>
+                <TableCell className="text-right font-medium" colSpan={2}>{formatGbp(totals.profit)}</TableCell>
               </TableRow>
             </TableBody>
           </Table>
         </CardContent>
         <CardFooter className="flex-col items-start gap-3">
+          {blocker ? <p className="text-sm text-destructive">{blocker}</p> : null}
           <div className="flex items-start gap-2">
             <Checkbox
               id="quarterly-declaration"
@@ -203,13 +212,12 @@ export default function QuarterlyPage() {
             </Label>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              disabled={!declarationAccepted}
-              onClick={submitQuarterly}
-            >
-              Submit to HMRC
+            <Button disabled={!declarationAccepted || Boolean(blocker) || busy} onClick={submitQuarterly}>
+              {busy ? "Submitting…" : "Submit to HMRC"}
             </Button>
-            {submissionReference ? <Badge>{submissionReference}</Badge> : null}
+            {result ? (
+              <span className={result.kind === "ok" ? "text-sm" : "text-sm text-destructive"}>{result.text}</span>
+            ) : null}
           </div>
         </CardFooter>
       </Card>
