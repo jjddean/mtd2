@@ -19,6 +19,13 @@ export default function SandboxJourneyPage() {
   const [steps, setSteps] = useState<Step[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [callbackNote, setCallbackNote] = useState("")
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const hmrc = params.get("hmrc")
+    if (hmrc) setCallbackNote(hmrc === "connected" ? "HMRC connected." : `HMRC connect ${hmrc}${params.get("reason") ? `: ${params.get("reason")}` : ""}`)
+  }, [])
 
   useEffect(() => {
     const load = async () => {
@@ -64,7 +71,12 @@ export default function SandboxJourneyPage() {
           <div className="flex items-center gap-3 text-sm">
             <span>1. HMRC connection:</span>
             {connected ? (
-              <Badge>Connected</Badge>
+              <>
+                <Badge>Connected</Badge>
+                <Button size="sm" variant="outline" asChild>
+                  <a href="/auth/hmrc/start">Reconnect as a different HMRC test user</a>
+                </Button>
+              </>
             ) : (
               <>
                 <Badge variant="outline">Not connected</Badge>
@@ -74,6 +86,9 @@ export default function SandboxJourneyPage() {
               </>
             )}
           </div>
+          {callbackNote ? (
+            <p className={callbackNote.startsWith("HMRC connected") ? "text-sm" : "text-sm text-destructive"}>{callbackNote}</p>
+          ) : null}
           <div className="grid gap-2 md:w-1/2">
             <Label htmlFor="nino">2. Test user NINO (the user you logged in to HMRC with)</Label>
             <Input id="nino" value={nino} onChange={(e) => setNino(e.target.value)} placeholder="NINO from Create Test User" />

@@ -84,7 +84,9 @@ async function tokenRequest(params: Record<string, string>) {
     cache: "no-store",
   });
   if (!response.ok) {
-    throw new HmrcError(response.status, "TOKEN_ERROR", `HMRC token request failed (${response.status})`);
+    // OAuth error bodies carry only error codes/descriptions, never credentials.
+    const err = (await response.json().catch(() => ({}))) as { error?: string; error_description?: string };
+    throw new HmrcError(response.status, err.error ?? "TOKEN_ERROR", err.error_description ?? `HMRC token request failed (${response.status})`);
   }
   return await response.json();
 }

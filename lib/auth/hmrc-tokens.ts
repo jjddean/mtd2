@@ -43,9 +43,25 @@ async function saveTokens(token: TokenResponse, previousRefresh?: string, previo
   return expiresAt;
 }
 
+export class CallbackStepError extends Error {
+  constructor(public stage: "exchange" | "save", public detail: string) {
+    super(`${stage}: ${detail}`);
+  }
+}
+
 export async function handleHmrcCallback(code: string) {
-  const token = (await exchangeToken(code)) as TokenResponse;
-  await saveTokens(token);
+  let token: TokenResponse;
+  try {
+    token = (await exchangeToken(code)) as TokenResponse;
+  } catch (error) {
+    const e = error as { status?: number; code?: string; message?: string };
+    throw new CallbackStepError("exchange", `${e.status ?? ""} ${e.code ?? ""} ${e.message ?? ""}`.trim());
+  }
+  try {
+    await saveTokens(token);
+  } catch (error) {
+    throw new CallbackStepError("save", error instanceof Error ? error.message : "unknown");
+  }
   return token;
 }
 

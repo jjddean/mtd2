@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { timingSafeEqual } from "crypto";
 import { requireClerkUser } from "@/lib/hmrc/route-helpers";
-import { HMRC_OAUTH_STATE_COOKIE, handleHmrcCallback } from "@/lib/auth/hmrc-tokens";
+import { CallbackStepError, HMRC_OAUTH_STATE_COOKIE, handleHmrcCallback } from "@/lib/auth/hmrc-tokens";
 import { writeTrailLog } from "@/lib/trail-log";
 
 function statesMatch(expected: string | undefined, received: string | null) {
@@ -23,8 +23,9 @@ export async function GET(request: Request) {
   cookieStore.delete(HMRC_OAUTH_STATE_COOKIE);
 
   if (!statesMatch(expectedState, searchParams.get("state"))) {
-    await writeTrailLog({ action: "hmrc_callback_rejected", entity: "hmrc_token", meta: { reason: "state" } });
-    return NextResponse.redirect(new URL("/dashboard/settings?hmrc=invalid-state", request.url));
+    console.error(`[hmrc callback] state mismatch (cookie present: ${Boolean(expectedState)})`);
+    await writeTrailLog({ action: "hmrc_callback_rejected", entity: "hmrc_token", meta: { reason: "state", cookiePresent: Boolean(expectedState) } });
+    return NextResponse.redirect(new URL("/dashboard/sandbox?hmrc=invalid-state", request.url));
   }
   if (searchParams.get("error")) {
     return NextResponse.redirect(new URL("/dashboard/settings?hmrc=denied", request.url));
@@ -35,10 +36,16 @@ export async function GET(request: Request) {
   }
   try {
     await handleHmrcCallback(code);
-  } catch {
-    await writeTrailLog({ action: "hmrc_callback_failed", entity: "hmrc_token" });
-    return NextResponse.redirect(new URL("/dashboard/settings?hmrc=exchange-failed", request.url));
+  } catch (error) {
+    const stage = error instanceof CallbackStepError ? error.stage : "unknown";
+    const detail = error instanceof CallbackStepError ? error.detail : error instanceof Error ? error.message : "unknown";
+    console.error(`[hmrc callback] ${stage} failed: ${detail}`);
+    await writeTrailLog({ action: "hmrc_callback_failed", entity: "hmrc_token", meta: { stage, detail } });
+    const target = new URL("/dashboard/sandbox", request.url);
+    target.searchParams.set("hmrc", `${stage}-failed`);
+    target.searchParams.set("reason", detail.slice(0, 200));
+    return NextResponse.redirect(target);
   }
   await writeTrailLog({ action: "hmrc_callback_completed", entity: "hmrc_token" });
-  return NextResponse.redirect(new URL("/dashboard/onboarding?hmrc=connected", request.url));
+  return NextResponse.redirect(new URL("/dashboard/sandbox?hmrc=connected", request.url));
 }
