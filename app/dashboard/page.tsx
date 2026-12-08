@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -48,22 +48,16 @@ export default function Page() {
   const logs = useQuery(api.periods.listRecentLogs, userId ? { limit: 5 } : "skip")
   const currentBusiness = businesses?.[0]
   const { getHeaders } = useFraudHeaders()
-  const [isConnected, setIsConnected] = useState(false)
-  const [authorizeUrl, setAuthorizeUrl] = useState("")
+  const hmrcStatus = useQuery(api.hmrcTokens.getStatus, userId ? {} : "skip")
+  const isConnected = Boolean(hmrcStatus?.connected)
   const [obligations, setObligations] = useState<Obligation[]>([])
   const [obligationsError, setObligationsError] = useState("")
   const taxYear = currentTaxYear()
 
   useEffect(() => {
-    if (businesses === undefined) return
+    if (businesses === undefined || hmrcStatus === undefined) return
     const run = async () => {
-      const tokenResponse = await fetch("/api/hmrc/token", {
-        headers: { "X-FPH-Context": JSON.stringify(getHeaders()) },
-      })
-      const tokenBody = await tokenResponse.json()
-      setIsConnected(Boolean(tokenBody.connected))
-      setAuthorizeUrl(tokenBody.authorizeUrl ?? "")
-      if (!tokenBody.connected) return
+      if (!hmrcStatus.connected) return
       if (!currentBusiness?.businessId) {
         router.push("/dashboard/onboarding")
         return
@@ -88,9 +82,9 @@ export default function Page() {
       )
     }
     void run()
-  }, [businesses, currentBusiness?.businessId, getHeaders, router, taxYear])
+  }, [businesses, hmrcStatus, currentBusiness?.businessId, getHeaders, router, taxYear])
 
-  const connectUrl = useMemo(() => authorizeUrl || "/dashboard/settings", [authorizeUrl])
+  const connectUrl = "/auth/hmrc/start"
 
   return (
     <div className="px-4 lg:px-6">

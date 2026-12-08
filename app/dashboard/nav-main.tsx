@@ -1,8 +1,8 @@
 "use client"
 
 import { IconCirclePlusFilled, IconMail, type Icon } from "@tabler/icons-react"
-import { usePathname, useRouter } from "next/navigation"
-import { useOptimistic, useTransition } from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -23,20 +23,10 @@ export function NavMain({
   }[]
 }) {
   const pathname = usePathname()
-  const router = useRouter()
-  const [optimisticPath, setOptimisticPath] = useOptimistic(pathname)
-  const [isPending, startTransition] = useTransition()
-
-  const handleNavigation = (url: string) => {
-    startTransition(() => {
-      setOptimisticPath(url)
-      router.push(url)
-    })
-  }
 
   return (
     <SidebarGroup>
-      <SidebarGroupContent className="flex flex-col gap-2" data-pending={isPending ? "" : undefined}>
+      <SidebarGroupContent className="flex flex-col gap-2">
         {/* Quick create button */}
         <SidebarMenu>
           <SidebarMenuItem className="flex items-center gap-2 mb-4">
@@ -60,18 +50,15 @@ export function NavMain({
         {/* Main navigation items */}
         <SidebarMenu>
           {items.map((item) => {
-            // Use optimistic path for instant feedback
-            const isActive = optimisticPath === item.url || (optimisticPath === '/dashboard' && item.url === '/dashboard')
-            
+            const isActive = pathname === item.url
+
             return (
               <SidebarMenuItem key={item.title}>
-                <SidebarMenuButton 
-                  tooltip={item.title}
-                  isActive={isActive}
-                  onClick={() => handleNavigation(item.url)}
-                >
-                  {item.icon && <item.icon />}
-                  <span>{item.title}</span>
+                <SidebarMenuButton asChild tooltip={item.title} isActive={isActive}>
+                  <Link href={item.url}>
+                    {item.icon && <item.icon />}
+                    <span>{item.title}</span>
+                  </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )

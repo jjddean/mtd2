@@ -44,6 +44,19 @@ export const getTokens = query({
   },
 });
 
+// Connection status for the UI: never returns token values.
+export const getStatus = query({
+  args: {},
+  handler: async (ctx) => {
+    const clerkUserId = await requireUserId(ctx);
+    const record = await ctx.db
+      .query("hmrcTokens")
+      .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
+      .unique();
+    return { connected: Boolean(record), expiresAt: record?.expiresAt ?? null };
+  },
+});
+
 export const clearTokens = mutation({
   args: {},
   handler: async (ctx) => {

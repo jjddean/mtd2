@@ -19,11 +19,6 @@ export async function GET(request: Request) {
   } catch {
     status = null;
   }
-  await writeTrailLog({
-    action: "hmrc_token_status_checked",
-    entity: "hmrc_token",
-    meta: { connected: Boolean(status) },
-  });
   if (status) {
     return NextResponse.json({ connected: true, environment: getEnvironment(), expiresAt: status.expiresAt, scope: status.scope });
   }

@@ -94,20 +94,13 @@ export default function SettingsPage() {
     setRetentionResult(`Deleted ${body.deleted} files older than ${body.cutoffDays} days`)
   }
 
+  const hmrcStatus = useQuery(api.hmrcTokens.getStatus, userId ? {} : "skip")
   useEffect(() => {
-    const run = async () => {
-      const response = await fetch("/api/hmrc/token", {
-        headers: {
-          "X-FPH-Context": JSON.stringify(getHeaders()),
-        },
-      })
-      const body = await response.json()
-      setConnected(Boolean(body.connected))
-      setAuthorizeUrl(body.authorizeUrl ?? "")
-      setExpiresAt(body.expiresAt ?? null)
-    }
-    void run()
-  }, [getHeaders])
+    if (!hmrcStatus) return
+    setConnected(hmrcStatus.connected)
+    setExpiresAt(hmrcStatus.expiresAt)
+    setAuthorizeUrl(hmrcStatus.connected ? "" : "/auth/hmrc/start")
+  }, [hmrcStatus])
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000)
