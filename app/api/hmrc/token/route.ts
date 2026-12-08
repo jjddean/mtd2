@@ -19,10 +19,16 @@ export async function GET(request: Request) {
   } catch {
     status = null;
   }
+  const environment = getEnvironment();
+  // Sandbox only: hand the saved test user's public identifiers to the UI. Never the password.
+  const sandboxTestUser =
+    environment === "sandbox" && process.env.HMRC_SANDBOX_TEST_NINO
+      ? { nino: process.env.HMRC_SANDBOX_TEST_NINO, userId: process.env.HMRC_SANDBOX_TEST_USER_ID ?? null }
+      : null;
   if (status) {
-    return NextResponse.json({ connected: true, environment: getEnvironment(), expiresAt: status.expiresAt, scope: status.scope });
+    return NextResponse.json({ connected: true, environment, expiresAt: status.expiresAt, scope: status.scope, sandboxTestUser });
   }
-  return NextResponse.json({ connected: false, environment: getEnvironment(), authorizeUrl: "/auth/hmrc/start" });
+  return NextResponse.json({ connected: false, environment, authorizeUrl: "/auth/hmrc/start", sandboxTestUser });
 }
 
 export async function DELETE(request: Request) {

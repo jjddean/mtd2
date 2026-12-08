@@ -16,6 +16,7 @@ export default function SandboxJourneyPage() {
   const [environment, setEnvironment] = useState<string | null>(null)
   const [connected, setConnected] = useState(false)
   const [nino, setNino] = useState("")
+  const [testUserId, setTestUserId] = useState<string | null>(null)
   const [steps, setSteps] = useState<Step[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -33,6 +34,10 @@ export default function SandboxJourneyPage() {
       const body = await res.json().catch(() => ({}))
       setEnvironment(body.environment ?? null)
       setConnected(Boolean(body.connected))
+      if (body.sandboxTestUser?.nino) {
+        setNino((current) => current || body.sandboxTestUser.nino)
+        setTestUserId(body.sandboxTestUser.userId ?? null)
+      }
     }
     void load()
   }, [getHeaders])
@@ -92,6 +97,9 @@ export default function SandboxJourneyPage() {
           <div className="grid gap-2 md:w-1/2">
             <Label htmlFor="nino">2. Test user NINO (the user you logged in to HMRC with)</Label>
             <Input id="nino" value={nino} onChange={(e) => setNino(e.target.value)} placeholder="NINO from Create Test User" />
+            {testUserId && (
+              <p className="text-xs text-muted-foreground">Saved test user: HMRC login {testUserId} (password in .env.local as HMRC_SANDBOX_TEST_PASSWORD)</p>
+            )}
           </div>
           <div>
             <Button onClick={run} disabled={busy || !connected || !nino}>
