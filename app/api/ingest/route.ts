@@ -1,24 +1,22 @@
 import { NextResponse } from "next/server";
-import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { requireClerkUser } from "@/lib/hmrc/route-helpers";
+import { getUserConvex } from "@/lib/convex/server";
 import { writeTrailLog } from "@/lib/trail-log";
 import { upsertTransactionsDocuments } from "@/lib/typesense/client";
-
-const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL ?? "");
 
 export async function POST(request: Request) {
   const userId = await requireClerkUser();
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const convex = await getUserConvex();
   const body = await request.json();
   const { periodKey, businessId, source, rows } = body;
   if (!periodKey || !Array.isArray(rows)) {
     return NextResponse.json({ error: "periodKey and rows are required" }, { status: 400 });
   }
   const ids = await convex.mutation(api.transactions.insertBatch, {
-    clerkUserId: userId,
     businessId,
     periodKey,
     source,

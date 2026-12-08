@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   if (!nino || !from || !to) {
     return NextResponse.json({ error: "nino, from, to are required" }, { status: 400 });
   }
-  const token = await getValidHmrcToken(userId);
+  const token = await getValidHmrcToken();
   const data = await getObligations(nino, from, to, token, fraudHeaders);
   await writeTrailLog({
     clerkUserId: userId,

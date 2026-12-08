@@ -42,9 +42,9 @@ function guessPeriodLabel(id: string) {
 export default function Page() {
   const router = useRouter()
   const { userId } = useAuth()
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
-  const periods = useQuery(api.periods.listByClerk, userId ? { clerkUserId: userId } : "skip")
-  const logs = useQuery(api.periods.listRecentLogs, userId ? { clerkUserId: userId, limit: 5 } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
+  const periods = useQuery(api.periods.listByClerk, userId ? {} : "skip")
+  const logs = useQuery(api.periods.listRecentLogs, userId ? { limit: 5 } : "skip")
   const currentBusiness = businesses?.[0]
   const { getHeaders } = useFraudHeaders()
   const [isConnected, setIsConnected] = useState(false)

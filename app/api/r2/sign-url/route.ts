@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
-import { ConvexHttpClient } from "convex/browser";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { api } from "@/convex/_generated/api";
 import { requireClerkUser } from "@/lib/hmrc/route-helpers";
-
-const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL ?? "");
+import { getUserConvex } from "@/lib/convex/server";
 
 function client() {
   const accessKeyId = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID ?? process.env.R2_ACCESS_KEY_ID;
@@ -26,6 +24,7 @@ export async function GET(request: Request) {
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const convex = await getUserConvex();
   const s3 = client();
   const bucket = process.env.R2_BUCKET_NAME;
   if (!s3 || !bucket) {
@@ -37,7 +36,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Missing key" }, { status: 400 });
   }
   const file = await convex.query(api.files.getByKeyForClerk, {
-    clerkUserId: userId,
     key,
   });
   if (!file) {

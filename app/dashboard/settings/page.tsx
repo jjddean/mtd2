@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 export default function SettingsPage() {
   const { userId } = useAuth()
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
   const currentBusiness = businesses?.[0]
   const { context, getHeaders } = useFraudHeaders()
   const [connected, setConnected] = useState(false)

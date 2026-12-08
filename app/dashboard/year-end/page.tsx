@@ -17,7 +17,7 @@ export default function YearEndPage() {
   const { getHeaders } = useFraudHeaders()
   const upsertPeriod = useMutation(api.periods.upsertPeriod)
   const insertLog = useMutation(api.periods.insertLog)
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
   const currentBusiness = businesses?.[0]
   const [step, setStep] = useState(1)
   const [accepted, setAccepted] = useState(false)
@@ -96,7 +96,6 @@ export default function YearEndPage() {
     setCrystallised(reference)
     setStatus("Year end submission accepted")
     await upsertPeriod({
-      clerkUserId: userId,
       businessId,
       periodKey: `${taxYear}-YE`,
       taxYear,
@@ -106,7 +105,6 @@ export default function YearEndPage() {
       payload,
     })
     await insertLog({
-      clerkUserId: userId,
       action: "year_end_crystallised",
       entity: "period",
       entityId: `${taxYear}-YE`,

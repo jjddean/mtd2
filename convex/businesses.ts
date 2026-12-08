@@ -1,9 +1,9 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireUserId } from "./lib/auth";
 
 export const upsertBusiness = mutation({
   args: {
-    clerkUserId: v.string(),
     businessId: v.optional(v.string()),
     nino: v.string(),
     utr: v.string(),
@@ -13,10 +13,11 @@ export const upsertBusiness = mutation({
     tradingStartDate: v.string(),
   },
   handler: async (ctx, args) => {
+    const clerkUserId = await requireUserId(ctx);
     const now = Date.now();
     const existing = await ctx.db
       .query("businesses")
-      .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", args.clerkUserId))
+      .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
       .unique();
     if (existing) {
       await ctx.db.patch(existing._id, { ...args, updatedAt: now });
@@ -24,6 +25,7 @@ export const upsertBusiness = mutation({
     }
     return await ctx.db.insert("businesses", {
       ...args,
+      clerkUserId,
       createdAt: now,
       updatedAt: now,
     });
@@ -31,8 +33,9 @@ export const upsertBusiness = mutation({
 });
 
 export const listByClerk = query({
-  args: { clerkUserId: v.string() },
-  handler: async (ctx, { clerkUserId }) => {
+  args: {},
+  handler: async (ctx) => {
+    const clerkUserId = await requireUserId(ctx);
     return await ctx.db
       .query("businesses")
       .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", clerkUserId))

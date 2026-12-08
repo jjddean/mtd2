@@ -39,7 +39,7 @@ export default function QuarterlyPage() {
   const { getHeaders } = useFraudHeaders()
   const upsertPeriod = useMutation(api.periods.upsertPeriod)
   const insertLog = useMutation(api.periods.insertLog)
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
   const currentBusiness = businesses?.[0]
   const [taxYear, setTaxYear] = useState("2025-26")
   const [period, setPeriod] = useState("Q1")
@@ -95,7 +95,6 @@ export default function QuarterlyPage() {
       setSubmissionReference(reference)
       if (userId) {
         await upsertPeriod({
-          clerkUserId: userId,
           businessId,
           periodKey: `${taxYear}-${period}`,
           taxYear,
@@ -105,7 +104,6 @@ export default function QuarterlyPage() {
           payload,
         })
         await insertLog({
-          clerkUserId: userId,
           action: "quarterly_submitted",
           entity: "period",
           entityId: `${taxYear}-${period}`,

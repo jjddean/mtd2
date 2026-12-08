@@ -1,8 +1,9 @@
-import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
+import { getUserConvex } from "@/lib/convex/server";
 import { exchangeToken, refreshToken } from "@/lib/hmrc/client";
+import { decryptToken, encryptToken } from "@/lib/auth/token-crypto";
 
-const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL ?? "");
+export const HMRC_OAUTH_STATE_COOKIE = "hmrc_oauth_state";
 
 export function buildHmrcAuthorizeUrl(state: string) {
   const base = process.env.HMRC_ENVIRONMENT === "production"
@@ -17,68 +18,80 @@ export function buildHmrcAuthorizeUrl(state: string) {
   return url.toString();
 }
 
-export async function handleHmrcCallback(clerkUserId: string, code: string) {
-  const token = await exchangeToken(code);
+type TokenResponse = {
+  access_token: string;
+  refresh_token?: string;
+  token_type?: string;
+  scope?: string;
+  expires_in?: number | string;
+};
+
+async function saveTokens(token: TokenResponse, previousRefresh?: string, previousScope?: string) {
+  const refresh = token.refresh_token ?? previousRefresh;
+  if (!token.access_token || !refresh) {
+    throw new Error("HMRC token response missing access or refresh token");
+  }
+  const expiresAt = Date.now() + Number(token.expires_in ?? 0) * 1000;
+  const convex = await getUserConvex();
   await convex.mutation(api.hmrcTokens.upsertTokens, {
-    clerkUserId,
-    accessToken: token.access_token,
-    refreshToken: token.refresh_token,
+    accessToken: encryptToken(token.access_token),
+    refreshToken: encryptToken(refresh),
     tokenType: token.token_type ?? "Bearer",
-    scope: token.scope,
-    expiresAt: Date.now() + Number(token.expires_in ?? 0) * 1000,
+    scope: token.scope ?? previousScope,
+    expiresAt,
   });
+  return expiresAt;
+}
+
+export async function handleHmrcCallback(code: string) {
+  const token = (await exchangeToken(code)) as TokenResponse;
+  await saveTokens(token);
   return token;
 }
 
-export async function getValidHmrcToken(clerkUserId: string) {
-  const record = await convex.query(api.hmrcTokens.getTokens, { clerkUserId });
-  if (!record) {
-    throw new Error("HMRC token not found");
-  }
-  const shouldRefresh = record.expiresAt - Date.now() < 5 * 60 * 1000;
-  if (!shouldRefresh) {
-    return record.accessToken;
-  }
-  const refreshed = await refreshToken(record.refreshToken);
-  await convex.mutation(api.hmrcTokens.upsertTokens, {
-    clerkUserId,
-    accessToken: refreshed.access_token,
-    refreshToken: refreshed.refresh_token ?? record.refreshToken,
-    tokenType: refreshed.token_type ?? record.tokenType,
-    scope: refreshed.scope ?? record.scope,
-    expiresAt: Date.now() + Number(refreshed.expires_in ?? 0) * 1000,
-  });
-  return refreshed.access_token;
-}
-
-export async function disconnectHmrc(clerkUserId: string) {
-  return await convex.mutation(api.hmrcTokens.clearTokens, { clerkUserId });
-}
-
-export async function getHmrcTokenStatus(clerkUserId: string) {
-  const record = await convex.query(api.hmrcTokens.getTokens, { clerkUserId });
+async function loadTokens() {
+  const convex = await getUserConvex();
+  const record = await convex.query(api.hmrcTokens.getTokens, {});
   if (!record) {
     return null;
   }
-  const shouldRefresh = record.expiresAt - Date.now() < 5 * 60 * 1000;
-  if (!shouldRefresh) {
-    return {
-      expiresAt: record.expiresAt,
-      scope: record.scope ?? "",
-    };
-  }
-  const refreshed = await refreshToken(record.refreshToken);
-  const expiresAt = Date.now() + Number(refreshed.expires_in ?? 0) * 1000;
-  await convex.mutation(api.hmrcTokens.upsertTokens, {
-    clerkUserId,
-    accessToken: refreshed.access_token,
-    refreshToken: refreshed.refresh_token ?? record.refreshToken,
-    tokenType: refreshed.token_type ?? record.tokenType,
-    scope: refreshed.scope ?? record.scope,
-    expiresAt,
-  });
   return {
-    expiresAt,
-    scope: refreshed.scope ?? record.scope ?? "",
+    ...record,
+    accessToken: decryptToken(record.accessToken),
+    refreshToken: decryptToken(record.refreshToken),
   };
+}
+
+async function loadFreshTokens() {
+  const record = await loadTokens();
+  if (!record) {
+    return null;
+  }
+  if (record.expiresAt - Date.now() >= 5 * 60 * 1000) {
+    return { accessToken: record.accessToken, expiresAt: record.expiresAt, scope: record.scope ?? "" };
+  }
+  const refreshed = (await refreshToken(record.refreshToken)) as TokenResponse;
+  const expiresAt = await saveTokens(refreshed, record.refreshToken, record.scope);
+  return { accessToken: refreshed.access_token, expiresAt, scope: refreshed.scope ?? record.scope ?? "" };
+}
+
+export async function getValidHmrcToken() {
+  const tokens = await loadFreshTokens();
+  if (!tokens) {
+    throw new Error("HMRC token not found");
+  }
+  return tokens.accessToken;
+}
+
+export async function getHmrcTokenStatus() {
+  const tokens = await loadFreshTokens();
+  if (!tokens) {
+    return null;
+  }
+  return { expiresAt: tokens.expiresAt, scope: tokens.scope };
+}
+
+export async function disconnectHmrc() {
+  const convex = await getUserConvex();
+  return await convex.mutation(api.hmrcTokens.clearTokens, {});
 }

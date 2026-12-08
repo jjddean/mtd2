@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   if (!nino || !taxYear || !payload) {
     return NextResponse.json({ error: "Missing required payload fields" }, { status: 400 });
   }
-  const token = await getValidHmrcToken(userId);
+  const token = await getValidHmrcToken();
   const data = await triggerCalculation(nino, taxYear, payload, token, fraudHeaders);
   await writeTrailLog({
     clerkUserId: userId,
@@ -46,7 +46,7 @@ export async function GET(request: Request) {
   if (!nino || !taxYear || !calculationId) {
     return NextResponse.json({ error: "nino, taxYear, calculationId are required" }, { status: 400 });
   }
-  const token = await getValidHmrcToken(userId);
+  const token = await getValidHmrcToken();
   const data = await getCalculation(nino, taxYear, calculationId, token, fraudHeaders);
   await writeTrailLog({
     clerkUserId: userId,

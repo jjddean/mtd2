@@ -22,7 +22,7 @@ export default function TaxEstimatePage() {
   const { userId } = useAuth()
   const { getHeaders } = useFraudHeaders()
   const insertLog = useMutation(api.periods.insertLog)
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
   const currentBusiness = businesses?.[0]
   const [estimate, setEstimate] = useState<TaxEstimate | null>(null)
   const nino = currentBusiness?.nino ?? "QQ123456C"
@@ -52,7 +52,6 @@ export default function TaxEstimatePage() {
       })
       if (userId) {
         await insertLog({
-          clerkUserId: userId,
           action: "calculation_trigger_failed",
           entity: "calculation",
           entityId: taxYear,
@@ -72,7 +71,6 @@ export default function TaxEstimatePage() {
     setEstimate(result)
     if (userId) {
       await insertLog({
-        clerkUserId: userId,
         action: "calculation_triggered",
         entity: "calculation",
         entityId: result.calculationId,

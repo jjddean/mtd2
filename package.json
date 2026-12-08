@@ -3,7 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "env:pull": "npx vercel@latest env pull .env.local --yes --environment=development",
+    "env:check": "node scripts/check-env.mjs",
+    "predev": "node scripts/check-env.mjs",
     "dev": "next dev --turbopack --port 3002",
+    "prebuild": "node scripts/check-env.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint"

@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
-import { ConvexHttpClient } from "convex/browser";
 import { DeleteObjectsCommand, S3Client } from "@aws-sdk/client-s3";
 import { api } from "@/convex/_generated/api";
 import { requireClerkUser } from "@/lib/hmrc/route-helpers";
-
-const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL ?? "");
+import { getUserConvex } from "@/lib/convex/server";
 
 function client() {
   const accessKeyId = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID ?? process.env.R2_ACCESS_KEY_ID;
@@ -25,6 +23,7 @@ export async function POST(request: Request) {
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const convex = await getUserConvex();
   const s3 = client();
   const bucket = process.env.R2_BUCKET_NAME;
   if (!s3 || !bucket) {
@@ -34,7 +33,7 @@ export async function POST(request: Request) {
   const days = Number(body?.days ?? 90);
   const safeDays = Number.isFinite(days) ? Math.min(3650, Math.max(7, Math.floor(days))) : 90;
   const cutoff = Date.now() - safeDays * 24 * 60 * 60 * 1000;
-  const files = await convex.query(api.files.listByClerk, { clerkUserId: userId });
+  const files = await convex.query(api.files.listByClerk, {});
   const expired = files.filter((file) => file.createdAt < cutoff);
   if (!expired.length) {
     return NextResponse.json({ deleted: 0, cutoffDays: safeDays });
@@ -48,7 +47,6 @@ export async function POST(request: Request) {
     })
   );
   const removed = await convex.mutation(api.files.removeByKeys, {
-    clerkUserId: userId,
     keys: expired.map((file) => file.key),
   });
   return NextResponse.json({ deleted: removed, cutoffDays: safeDays });

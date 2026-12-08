@@ -25,7 +25,7 @@ export default function AgentsPage() {
   const insertLog = useMutation(api.periods.insertLog)
   const addClient = useMutation(api.agents.addClient)
   const updateObligations = useMutation(api.agents.updateObligations)
-  const clients = useQuery(api.agents.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const clients = useQuery(api.agents.listByClerk, userId ? {} : "skip")
   const [authorisationCode, setAuthorisationCode] = useState("")
   const [nino, setNino] = useState("")
   const [status, setStatus] = useState("")
@@ -55,7 +55,6 @@ export default function AgentsPage() {
     })
     if (userId) {
       await insertLog({
-        clerkUserId: userId,
         action: "agent_obligations_refreshed",
         entity: "agent_client",
         entityId: String(client._id),
@@ -91,13 +90,11 @@ export default function AgentsPage() {
               onClick={async () => {
                 if (!userId || !authorisationCode || !nino) return
                 const id = await addClient({
-                  clerkUserId: userId,
                   nino,
                   authorisationCode,
                   tokenStatus: "pending",
                 })
                 await insertLog({
-                  clerkUserId: userId,
                   action: "agent_client_added",
                   entity: "agent_client",
                   entityId: String(id),

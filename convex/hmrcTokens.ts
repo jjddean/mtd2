@@ -1,9 +1,12 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireUserId } from "./lib/auth";
+
+// Token values are AES-256-GCM ciphertext produced server-side (lib/auth/token-crypto.ts).
+// The encryption key never reaches Convex or the browser.
 
 export const upsertTokens = mutation({
   args: {
-    clerkUserId: v.string(),
     accessToken: v.string(),
     refreshToken: v.string(),
     tokenType: v.string(),
@@ -11,20 +14,19 @@ export const upsertTokens = mutation({
     expiresAt: v.number(),
   },
   handler: async (ctx, args) => {
+    const clerkUserId = await requireUserId(ctx);
     const now = Date.now();
     const existing = await ctx.db
       .query("hmrcTokens")
-      .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", args.clerkUserId))
+      .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
       .unique();
     if (existing) {
-      await ctx.db.patch(existing._id, {
-        ...args,
-        updatedAt: now,
-      });
+      await ctx.db.patch(existing._id, { ...args, updatedAt: now });
       return existing._id;
     }
     return await ctx.db.insert("hmrcTokens", {
       ...args,
+      clerkUserId,
       createdAt: now,
       updatedAt: now,
     });
@@ -32,8 +34,9 @@ export const upsertTokens = mutation({
 });
 
 export const getTokens = query({
-  args: { clerkUserId: v.string() },
-  handler: async (ctx, { clerkUserId }) => {
+  args: {},
+  handler: async (ctx) => {
+    const clerkUserId = await requireUserId(ctx);
     return await ctx.db
       .query("hmrcTokens")
       .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", clerkUserId))
@@ -42,8 +45,9 @@ export const getTokens = query({
 });
 
 export const clearTokens = mutation({
-  args: { clerkUserId: v.string() },
-  handler: async (ctx, { clerkUserId }) => {
+  args: {},
+  handler: async (ctx) => {
+    const clerkUserId = await requireUserId(ctx);
     const existing = await ctx.db
       .query("hmrcTokens")
       .withIndex("byClerkUserId", (q) => q.eq("clerkUserId", clerkUserId))

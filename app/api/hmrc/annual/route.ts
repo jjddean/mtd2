@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   if (!nino || !businessId || !taxYear || !payload) {
     return NextResponse.json({ error: "Missing required payload fields" }, { status: 400 });
   }
-  const token = await getValidHmrcToken(userId);
+  const token = await getValidHmrcToken();
   const data = await submitAnnualSummary(nino, businessId, taxYear, payload, token, fraudHeaders);
   await writeTrailLog({
     clerkUserId: userId,

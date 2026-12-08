@@ -32,7 +32,6 @@ export default function OnboardingPage() {
     event.preventDefault()
     if (!userId || !nino || !utr || !businessName || !tradingStartDate) return
     await upsertBusiness({
-      clerkUserId: userId,
       nino,
       utr,
       businessName,
