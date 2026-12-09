@@ -20,7 +20,11 @@ function describe(error: unknown) {
     return `HMRC ${error.status} ${error.code}: ${error.message}${extra}`;
   }
   if (error instanceof RouteError) return `${error.code}: ${error.message}`;
-  return error instanceof Error ? error.message : "Unexpected error";
+  if (error instanceof Error) {
+    const cause = (error as { cause?: { code?: string; message?: string } }).cause;
+    return cause ? `${error.message} (${cause.code ?? ""} ${cause.message ?? ""})`.trim() : error.message;
+  }
+  return "Unexpected error";
 }
 
 // Sandbox test rows: clearly labelled, dated inside Q1 of the given tax year.
@@ -181,20 +185,29 @@ export async function POST(request: Request) {
     }
 
     // 8. Final declaration
+    let fdRef: string | null = null;
     try {
       const fd = await submitFinalDeclaration(hmrc, nino, taxYear, finalCalc.calculationId);
-      await convex.mutation(api.periods.upsertPeriod, {
-        businessId,
-        periodKey: `${taxYear}-FD`,
-        taxYear,
-        period: "FINAL_DECLARATION",
-        status: "submitted",
-        hmrcReference: fd.correlationId ?? undefined,
-        payload: { calculationId: finalCalc.calculationId },
-      });
-      steps.push({ step: `Final declaration ${taxYear}`, ok: true, detail: `Accepted. HMRC ref ${fd.correlationId ?? "none"}` });
+      fdRef = fd.correlationId ?? "none";
+      steps.push({ step: `Final declaration ${taxYear}`, ok: true, detail: `Accepted by HMRC. Ref ${fdRef}` });
     } catch (error) {
-      steps.push({ step: `Final declaration ${taxYear}`, ok: false, detail: describe(error) });
+      steps.push({ step: `Final declaration ${taxYear}`, ok: false, detail: `HMRC call: ${describe(error)}` });
+    }
+    if (fdRef) {
+      try {
+        await convex.mutation(api.periods.upsertPeriod, {
+          businessId,
+          periodKey: `${taxYear}-FD`,
+          taxYear,
+          period: "FINAL_DECLARATION",
+          status: "submitted",
+          hmrcReference: fdRef,
+          payload: { calculationId: finalCalc.calculationId },
+        });
+        steps.push({ step: "Save final declaration", ok: true, detail: `Saved ${taxYear}-FD` });
+      } catch (error) {
+        steps.push({ step: "Save final declaration", ok: false, detail: `Database: ${describe(error)}` });
+      }
     }
 
     return finish(steps);
