@@ -69,7 +69,7 @@ export default function SandboxJourneyPage() {
           <CardTitle>HMRC sandbox journey</CardTitle>
           <CardDescription>
             Runs the MTD flow end to end against the HMRC sandbox: profile, HMRC business, labelled test transactions,
-            Q1 quarterly update and HMRC calculation.
+            Q1 quarterly update, in-year calculation, annual submission, final calculation and final declaration.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -103,7 +103,7 @@ export default function SandboxJourneyPage() {
           </div>
           <div>
             <Button onClick={run} disabled={busy || !connected || !nino}>
-              {busy ? "Running… (up to ~45s)" : "3. Run sandbox journey"}
+              {busy ? "Running… (up to ~90s)" : "3. Run sandbox journey"}
             </Button>
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}

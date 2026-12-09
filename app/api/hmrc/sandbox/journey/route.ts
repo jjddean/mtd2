@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import { getUserConvex } from "@/lib/convex/server";
 import { getValidHmrcToken } from "@/lib/auth/hmrc-tokens";
-import { listBusinesses, retrieveCalculation, triggerCalculation } from "@/lib/hmrc/api";
+import { listBusinesses, retrieveCalculation, submitAnnualSubmission, submitFinalDeclaration, triggerCalculation, type TriggerCalculationType } from "@/lib/hmrc/api";
 import { HmrcError } from "@/lib/hmrc/client";
 import { submitQuarterFromTransactions } from "@/lib/hmrc/quarterly";
 import { errorResponse, requireClerkUser, requireFphContext, RouteError } from "@/lib/hmrc/route-helpers";
@@ -36,7 +36,34 @@ function sandboxRows(taxYear: string) {
   ];
 }
 
-// SANDBOX ONLY. Runs: profile -> HMRC business -> test transactions -> Q1 cumulative update -> in-year calculation.
+type Hmrc = { token: string; fraudHeaders: Record<string, string> };
+
+// Trigger a calculation, then poll until HMRC has it (async: ~5s).
+async function calculate(hmrc: Hmrc, nino: string, taxYear: string, type: TriggerCalculationType) {
+  const calculationId = await triggerCalculation(hmrc, nino, taxYear, type);
+  let calc: Record<string, unknown> | null = null;
+  await new Promise((r) => setTimeout(r, 5000));
+  for (let i = 0; i < 8 && !calc; i++) {
+    try {
+      calc = await retrieveCalculation(hmrc, nino, taxYear, calculationId);
+    } catch (error) {
+      if (!(error instanceof HmrcError && error.status === 404)) throw error;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  const due = (calc as { calculation?: { taxCalculation?: { totalIncomeTaxAndNicsDue?: number } } } | null)
+    ?.calculation?.taxCalculation?.totalIncomeTaxAndNicsDue;
+  return { calculationId, ready: Boolean(calc), due };
+}
+
+function calcDetail(c: { calculationId: string; ready: boolean; due?: number }) {
+  return c.ready
+    ? `Calculation ${c.calculationId}. Total income tax and NICs due: ${c.due === undefined ? "not returned" : `£${c.due}`}`
+    : `Calculation ${c.calculationId} not ready yet`;
+}
+
+// SANDBOX ONLY. Runs: profile -> HMRC business -> test transactions -> Q1 cumulative update -> in-year calculation
+// -> annual submission -> intent-to-finalise calculation -> final declaration.
 export async function POST(request: Request) {
   const steps: Step[] = [];
   try {
@@ -127,37 +154,60 @@ export async function POST(request: Request) {
 
     // 5. In-year calculation
     try {
-      const calculationId = await triggerCalculation(hmrc, nino, taxYear, "in-year");
-      let calc: Record<string, unknown> | null = null;
-      await new Promise((r) => setTimeout(r, 5000));
-      for (let i = 0; i < 8 && !calc; i++) {
-        try {
-          calc = await retrieveCalculation(hmrc, nino, taxYear, calculationId);
-        } catch (error) {
-          if (!(error instanceof HmrcError && error.status === 404)) throw error;
-          await new Promise((r) => setTimeout(r, 3000));
-        }
-      }
-      const due = (calc as { calculation?: { taxCalculation?: { totalIncomeTaxAndNicsDue?: number } } } | null)
-        ?.calculation?.taxCalculation?.totalIncomeTaxAndNicsDue;
-      steps.push({
-        step: "HMRC calculation",
-        ok: Boolean(calc),
-        detail: calc
-          ? `Calculation ${calculationId}. Total income tax and NICs due: ${due === undefined ? "not returned" : `£${due}`}`
-          : `Calculation ${calculationId} not ready yet; check Tax estimate later`,
-      });
+      const c = await calculate(hmrc, nino, taxYear, "in-year");
+      steps.push({ step: "In-year calculation", ok: c.ready, detail: calcDetail(c) });
     } catch (error) {
-      steps.push({ step: "HMRC calculation", ok: false, detail: describe(error) });
+      steps.push({ step: "In-year calculation", ok: false, detail: describe(error) });
     }
 
-    await writeTrailLog({ action: "hmrc_sandbox_journey_run", entity: "sandbox", meta: { ok: steps.every((s) => s.ok) } });
-    return NextResponse.json({ steps });
+    // 6. Annual submission (sandbox test figure)
+    try {
+      const annual = await submitAnnualSubmission(hmrc, nino, businessId, taxYear, { allowances: { annualInvestmentAllowance: 100 } });
+      steps.push({ step: `Annual submission ${taxYear}`, ok: true, detail: `Accepted (AIA £100 test figure). HMRC ref ${annual.correlationId ?? "none"}` });
+    } catch (error) {
+      steps.push({ step: `Annual submission ${taxYear}`, ok: false, detail: describe(error) });
+      return finish(steps);
+    }
+
+    // 7. Final calculation
+    let finalCalc: Awaited<ReturnType<typeof calculate>>;
+    try {
+      finalCalc = await calculate(hmrc, nino, taxYear, "intent-to-finalise");
+      steps.push({ step: "Final calculation (intent to finalise)", ok: finalCalc.ready, detail: calcDetail(finalCalc) });
+      if (!finalCalc.ready) return finish(steps);
+    } catch (error) {
+      steps.push({ step: "Final calculation (intent to finalise)", ok: false, detail: describe(error) });
+      return finish(steps);
+    }
+
+    // 8. Final declaration
+    try {
+      const fd = await submitFinalDeclaration(hmrc, nino, taxYear, finalCalc.calculationId);
+      await convex.mutation(api.periods.upsertPeriod, {
+        businessId,
+        periodKey: `${taxYear}-FD`,
+        taxYear,
+        period: "FINAL_DECLARATION",
+        status: "submitted",
+        hmrcReference: fd.correlationId ?? undefined,
+        payload: { calculationId: finalCalc.calculationId },
+      });
+      steps.push({ step: `Final declaration ${taxYear}`, ok: true, detail: `Accepted. HMRC ref ${fd.correlationId ?? "none"}` });
+    } catch (error) {
+      steps.push({ step: `Final declaration ${taxYear}`, ok: false, detail: describe(error) });
+    }
+
+    return finish(steps);
   } catch (error) {
     if (steps.length) {
       steps.push({ step: "Stopped", ok: false, detail: describe(error) });
-      return NextResponse.json({ steps });
+      return finish(steps);
     }
     return errorResponse(error);
   }
+}
+
+async function finish(steps: Step[]) {
+  await writeTrailLog({ action: "hmrc_sandbox_journey_run", entity: "sandbox", meta: { ok: steps.every((s) => s.ok) } }).catch(() => {});
+  return NextResponse.json({ steps });
 }
