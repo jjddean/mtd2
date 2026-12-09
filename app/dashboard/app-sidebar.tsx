@@ -73,6 +73,11 @@ const data = {
       url: "/dashboard/onboarding",
       icon: IconBolt,
     },
+    {
+      title: "Sandbox journey",
+      url: "/dashboard/sandbox",
+      icon: IconRobot,
+    },
   ],
 }
 

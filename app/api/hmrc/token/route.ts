@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { buildHmrcAuthorizeUrl, disconnectHmrc, getHmrcTokenStatus, getValidHmrcToken, handleHmrcCallback } from "@/lib/auth/hmrc-tokens";
+import { disconnectHmrc, getHmrcTokenStatus } from "@/lib/auth/hmrc-tokens";
+import { getEnvironment } from "@/lib/hmrc/client";
 import { requireClerkUser, requireFphContext } from "@/lib/hmrc/route-helpers";
 import { writeTrailLog } from "@/lib/trail-log";
 
@@ -12,53 +13,22 @@ export async function GET(request: Request) {
   if (!fraudHeaders) {
     return NextResponse.json({ error: "Missing X-FPH-Context" }, { status: 400 });
   }
+  let status: Awaited<ReturnType<typeof getHmrcTokenStatus>> = null;
   try {
-    const token = await getValidHmrcToken(userId);
-    const status = await getHmrcTokenStatus(userId);
-    await writeTrailLog({
-      clerkUserId: userId,
-      action: "hmrc_token_status_checked",
-      entity: "hmrc_token",
-      meta: { connected: true },
-    });
-    return NextResponse.json({
-      connected: true,
-      token: token.slice(0, 8),
-      expiresAt: status?.expiresAt ?? null,
-      scope: status?.scope ?? "",
-    });
+    status = await getHmrcTokenStatus();
   } catch {
-    const state = crypto.randomUUID();
-    await writeTrailLog({
-      clerkUserId: userId,
-      action: "hmrc_token_status_checked",
-      entity: "hmrc_token",
-      meta: { connected: false },
-    });
-    return NextResponse.json({ connected: false, authorizeUrl: buildHmrcAuthorizeUrl(state) });
+    status = null;
   }
-}
-
-export async function POST(request: Request) {
-  const userId = await requireClerkUser();
-  if (!userId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const environment = getEnvironment();
+  // Sandbox only: hand the saved test user's public identifiers to the UI. Never the password.
+  const sandboxTestUser =
+    environment === "sandbox" && process.env.HMRC_SANDBOX_TEST_NINO
+      ? { nino: process.env.HMRC_SANDBOX_TEST_NINO, userId: process.env.HMRC_SANDBOX_TEST_USER_ID ?? null }
+      : null;
+  if (status) {
+    return NextResponse.json({ connected: true, environment, expiresAt: status.expiresAt, scope: status.scope, sandboxTestUser });
   }
-  const fraudHeaders = requireFphContext(request);
-  if (!fraudHeaders) {
-    return NextResponse.json({ error: "Missing X-FPH-Context" }, { status: 400 });
-  }
-  const body = await request.json();
-  if (!body.code) {
-    return NextResponse.json({ error: "Missing code" }, { status: 400 });
-  }
-  const token = await handleHmrcCallback(userId, String(body.code));
-  await writeTrailLog({
-    clerkUserId: userId,
-    action: "hmrc_token_saved",
-    entity: "hmrc_token",
-  });
-  return NextResponse.json({ ok: true, expiresIn: token.expires_in });
+  return NextResponse.json({ connected: false, environment, authorizeUrl: "/auth/hmrc/start", sandboxTestUser });
 }
 
 export async function DELETE(request: Request) {
@@ -70,11 +40,7 @@ export async function DELETE(request: Request) {
   if (!fraudHeaders) {
     return NextResponse.json({ error: "Missing X-FPH-Context" }, { status: 400 });
   }
-  await disconnectHmrc(userId);
-  await writeTrailLog({
-    clerkUserId: userId,
-    action: "hmrc_token_disconnected",
-    entity: "hmrc_token",
-  });
+  await disconnectHmrc();
+  await writeTrailLog({ action: "hmrc_token_disconnected", entity: "hmrc_token" });
   return NextResponse.json({ ok: true });
 }

@@ -116,7 +116,7 @@ function classifyTransaction(transaction: Transaction) {
 
 export default function TransactionsPage() {
   const { userId } = useAuth()
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
   const currentBusiness = businesses?.[0]
   const markReviewed = useMutation(api.transactions.markReviewed)
   const removeTransaction = useMutation(api.transactions.remove)
@@ -124,10 +124,10 @@ export default function TransactionsPage() {
   const [taxYear, setTaxYear] = useState("2025-26")
   const [period, setPeriod] = useState("Q1")
   const periodKey = `${taxYear}-${period}`
-  const storedTransactions = useQuery(api.transactions.listByPeriod, { periodKey })
+  const storedTransactions = useQuery(api.transactions.listByPeriod, userId ? { periodKey } : "skip")
   const files = useQuery(
     api.files.listByPeriodForClerk,
-    userId ? { clerkUserId: userId, periodKey } : "skip"
+    userId ? { periodKey } : "skip"
   )
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [lowConfidenceOnly, setLowConfidenceOnly] = useState(false)

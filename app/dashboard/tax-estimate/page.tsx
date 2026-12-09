@@ -1,117 +1,74 @@
 "use client"
 
 import { useState } from "react"
-import { useAuth } from "@clerk/nextjs"
-import { useMutation, useQuery } from "convex/react"
-import { api } from "@/convex/_generated/api"
 import { useFraudHeaders } from "@/components/providers/fraud-context-provider"
+import { formatGbp, runCalculation, type CalculationSummary } from "@/lib/hmrc/browser"
+import { currentTaxYear } from "@/lib/hmrc/tax-periods"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
-type TaxEstimate = {
-  totalTaxDue: number
-  incomeTax: number
-  class2Nic: number
-  class4Nic: number
-  calculationId: string
-  timestamp: string
-}
-
 export default function TaxEstimatePage() {
-  const { userId } = useAuth()
   const { getHeaders } = useFraudHeaders()
-  const insertLog = useMutation(api.periods.insertLog)
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
-  const currentBusiness = businesses?.[0]
-  const [estimate, setEstimate] = useState<TaxEstimate | null>(null)
-  const nino = currentBusiness?.nino ?? "QQ123456C"
-  const [taxYear] = useState("2025-26")
+  const taxYear = currentTaxYear()
+  const [estimate, setEstimate] = useState<CalculationSummary | null>(null)
+  const [status, setStatus] = useState("")
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
 
   const trigger = async () => {
-    const response = await fetch("/api/hmrc/calculations", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-FPH-Context": JSON.stringify(getHeaders()),
-      },
-      body: JSON.stringify({
-        nino,
-        taxYear,
-        payload: { calculationType: "inYear" },
-      }),
-    })
-    if (!response.ok) {
-      setEstimate({
-        totalTaxDue: 0,
-        incomeTax: 0,
-        class2Nic: 0,
-        class4Nic: 0,
-        calculationId: "failed",
-        timestamp: new Date().toISOString(),
-      })
-      if (userId) {
-        await insertLog({
-          clerkUserId: userId,
-          action: "calculation_trigger_failed",
-          entity: "calculation",
-          entityId: taxYear,
-        })
-      }
+    setBusy(true)
+    setError("")
+    setEstimate(null)
+    const result = await runCalculation(getHeaders, taxYear, "in-year", setStatus)
+    setBusy(false)
+    setStatus("")
+    if (!result.ok) {
+      setError(result.message)
       return
     }
-    const body = await response.json()
-    const result = {
-      totalTaxDue: body.totalTaxDue ?? 6420.11,
-      incomeTax: body.incomeTax ?? 4970.4,
-      class2Nic: body.class2Nic ?? 179.4,
-      class4Nic: body.class4Nic ?? 1270.31,
-      calculationId: body.id ?? `calc-${Date.now().toString().slice(-8)}`,
-      timestamp: new Date().toISOString(),
-    }
-    setEstimate(result)
-    if (userId) {
-      await insertLog({
-        clerkUserId: userId,
-        action: "calculation_triggered",
-        entity: "calculation",
-        entityId: result.calculationId,
-        meta: { taxYear },
-      })
-    }
+    setEstimate(result.data)
   }
+
+  const rows: Array<[string, number | null]> = estimate
+    ? [
+        ["Total taxable income", estimate.totalTaxableIncome],
+        ["Income tax", estimate.incomeTax],
+        ["Class 2 NIC", estimate.class2Nic],
+        ["Class 4 NIC", estimate.class4Nic],
+        ["Total income tax and NICs due", estimate.totalIncomeTaxAndNicsDue],
+      ]
+    : []
 
   return (
     <div className="px-4 lg:px-6">
       <Card>
         <CardHeader>
-          <CardTitle>In-year tax estimate</CardTitle>
-          <CardDescription>Trigger HMRC in-year calculation and review liability components.</CardDescription>
+          <CardTitle>In-year tax estimate ({taxYear})</CardTitle>
+          <CardDescription>HMRC calculates this from the updates you have submitted so far.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <div>
-            <Button
-              onClick={trigger}
-            >
-              Trigger calculation
-            </Button>
+          <div className="flex items-center gap-3">
+            <Button onClick={trigger} disabled={busy}>{busy ? "Calculating…" : "Get HMRC estimate"}</Button>
+            {status ? <span className="text-muted-foreground text-sm">{status}</span> : null}
           </div>
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
           {estimate ? (
             <div className="grid gap-3 rounded-lg border p-4 md:grid-cols-2">
-              <div className="text-sm">Total tax due</div>
-              <div className="text-right font-medium">£{estimate.totalTaxDue.toFixed(2)}</div>
-              <div className="text-sm">Income tax</div>
-              <div className="text-right">£{estimate.incomeTax.toFixed(2)}</div>
-              <div className="text-sm">Class 2 NIC</div>
-              <div className="text-right">£{estimate.class2Nic.toFixed(2)}</div>
-              <div className="text-sm">Class 4 NIC</div>
-              <div className="text-right">£{estimate.class4Nic.toFixed(2)}</div>
+              {rows.map(([label, value]) => (
+                <div key={label} className="contents">
+                  <div className="text-sm">{label}</div>
+                  <div className="text-right font-medium">{formatGbp(value)}</div>
+                </div>
+              ))}
               <div className="text-sm">Calculation ID</div>
-              <div className="text-right">
-                <Badge variant="outline">{estimate.calculationId}</Badge>
-              </div>
-              <div className="text-sm">Timestamp</div>
-              <div className="text-right">{new Date(estimate.timestamp).toLocaleString("en-GB")}</div>
+              <div className="text-right"><Badge variant="outline">{estimate.calculationId}</Badge></div>
+              {estimate.calculationTimestamp ? (
+                <>
+                  <div className="text-sm">Calculated by HMRC</div>
+                  <div className="text-right">{new Date(estimate.calculationTimestamp).toLocaleString("en-GB")}</div>
+                </>
+              ) : null}
             </div>
           ) : null}
         </CardContent>

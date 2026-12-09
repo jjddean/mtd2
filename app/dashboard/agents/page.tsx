@@ -4,7 +4,6 @@ import { useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { useFraudHeaders } from "@/components/providers/fraud-context-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -21,48 +20,17 @@ import {
 
 export default function AgentsPage() {
   const { userId } = useAuth()
-  const { getHeaders } = useFraudHeaders()
   const insertLog = useMutation(api.periods.insertLog)
   const addClient = useMutation(api.agents.addClient)
-  const updateObligations = useMutation(api.agents.updateObligations)
-  const clients = useQuery(api.agents.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const clients = useQuery(api.agents.listByClerk, userId ? {} : "skip")
   const [authorisationCode, setAuthorisationCode] = useState("")
   const [nino, setNino] = useState("")
   const [status, setStatus] = useState("")
 
+  // Client obligations require HMRC agent authorisation (Agent Authorisation API), which is not built yet.
+  // Until then this must not call HMRC with the agent's own token for a client's NINO.
   const refreshObligations = async (client: NonNullable<typeof clients>[number]) => {
-    const from = "2025-04-06"
-    const to = "2026-04-05"
-    const response = await fetch(`/api/hmrc/obligations?nino=${client.nino}&from=${from}&to=${to}`, {
-      headers: {
-        "X-FPH-Context": JSON.stringify(getHeaders()),
-      },
-    })
-    if (!response.ok) {
-      setStatus(`Failed to fetch obligations for ${client.nino}`)
-      return
-    }
-    const body = await response.json()
-    const count = Array.isArray(body?.obligations)
-      ? body.obligations.length
-      : Array.isArray(body?.obligationDetails)
-        ? body.obligationDetails.length
-        : 0
-    await updateObligations({
-      id: client._id,
-      obligations: count,
-      tokenStatus: "active",
-    })
-    if (userId) {
-      await insertLog({
-        clerkUserId: userId,
-        action: "agent_obligations_refreshed",
-        entity: "agent_client",
-        entityId: String(client._id),
-        meta: { nino: client.nino, obligations: count },
-      })
-    }
-    setStatus(`Updated obligations for ${client.nino}`)
+    setStatus(`Cannot fetch obligations for ${client.nino}: HMRC agent authorisation is not implemented yet.`)
   }
 
   return (
@@ -91,17 +59,15 @@ export default function AgentsPage() {
               onClick={async () => {
                 if (!userId || !authorisationCode || !nino) return
                 const id = await addClient({
-                  clerkUserId: userId,
                   nino,
                   authorisationCode,
                   tokenStatus: "pending",
                 })
                 await insertLog({
-                  clerkUserId: userId,
                   action: "agent_client_added",
                   entity: "agent_client",
                   entityId: String(id),
-                  meta: { nino, authorisationCode },
+                  
                 })
                 setAuthorisationCode("")
                 setNino("")

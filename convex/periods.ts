@@ -1,9 +1,9 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireUserId } from "./lib/auth";
 
 export const upsertPeriod = mutation({
   args: {
-    clerkUserId: v.string(),
     businessId: v.optional(v.string()),
     periodKey: v.string(),
     taxYear: v.string(),
@@ -13,10 +13,11 @@ export const upsertPeriod = mutation({
     payload: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
+    const clerkUserId = await requireUserId(ctx);
     const now = Date.now();
     const existing = await ctx.db
       .query("periods")
-      .withIndex("byPeriodKey", (q) => q.eq("periodKey", args.periodKey))
+      .withIndex("byClerkPeriodKey", (q) => q.eq("clerkUserId", clerkUserId).eq("periodKey", args.periodKey))
       .unique();
     if (existing) {
       await ctx.db.patch(existing._id, { ...args, updatedAt: now });
@@ -24,6 +25,7 @@ export const upsertPeriod = mutation({
     }
     return await ctx.db.insert("periods", {
       ...args,
+      clerkUserId,
       createdAt: now,
       updatedAt: now,
     });
@@ -31,8 +33,9 @@ export const upsertPeriod = mutation({
 });
 
 export const listByClerk = query({
-  args: { clerkUserId: v.string() },
-  handler: async (ctx, { clerkUserId }) => {
+  args: {},
+  handler: async (ctx) => {
+    const clerkUserId = await requireUserId(ctx);
     return await ctx.db
       .query("periods")
       .withIndex("byClerk", (q) => q.eq("clerkUserId", clerkUserId))
@@ -41,30 +44,29 @@ export const listByClerk = query({
 });
 
 export const listRecentLogs = query({
-  args: {
-    clerkUserId: v.string(),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, { clerkUserId, limit }) => {
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit }) => {
+    const clerkUserId = await requireUserId(ctx);
     return await ctx.db
       .query("auditLog")
       .withIndex("byClerk", (q) => q.eq("clerkUserId", clerkUserId))
       .order("desc")
-      .take(limit ?? 10);
+      .take(Math.min(Math.max(limit ?? 10, 1), 100));
   },
 });
 
 export const insertLog = mutation({
   args: {
-    clerkUserId: v.string(),
     action: v.string(),
     entity: v.string(),
     entityId: v.optional(v.string()),
     meta: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
+    const clerkUserId = await requireUserId(ctx);
     return await ctx.db.insert("auditLog", {
       ...args,
+      clerkUserId,
       createdAt: Date.now(),
     });
   },

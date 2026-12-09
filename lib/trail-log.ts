@@ -1,18 +1,18 @@
-import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
+import { getUserConvex } from "@/lib/convex/server";
 
-const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL ?? "");
-
+// Writes an audit entry for the current signed-in user.
+// clerkUserId is accepted for call-site compatibility; Convex uses the auth identity.
 export async function writeTrailLog(args: {
-  clerkUserId: string;
+  clerkUserId?: string;
   action: string;
   entity: string;
   entityId?: string;
   meta?: Record<string, unknown>;
 }) {
   try {
+    const convex = await getUserConvex();
     await convex.mutation(api.periods.insertLog, {
-      clerkUserId: args.clerkUserId,
       action: args.action,
       entity: args.entity,
       entityId: args.entityId,
