@@ -83,5 +83,6 @@ export function errorResponse(error: unknown) {
       { status: error.status >= 500 ? 502 : error.status },
     );
   }
+  console.error("[hmrc route] unexpected error", error);
   return NextResponse.json({ error: { code: "INTERNAL", message: "Unexpected error" } }, { status: 500 });
 }

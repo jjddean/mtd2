@@ -195,7 +195,7 @@ export async function POST(request: Request) {
     }
     if (fdRef) {
       try {
-        await convex.mutation(api.periods.upsertPeriod, {
+        await withRetry(() => convex.mutation(api.periods.upsertPeriod, {
           businessId,
           periodKey: `${taxYear}-FD`,
           taxYear,
@@ -203,7 +203,7 @@ export async function POST(request: Request) {
           status: "submitted",
           hmrcReference: fdRef,
           payload: { calculationId: finalCalc.calculationId },
-        });
+        }));
         steps.push({ step: "Save final declaration", ok: true, detail: `Saved ${taxYear}-FD` });
       } catch (error) {
         steps.push({ step: "Save final declaration", ok: false, detail: `Database: ${describe(error)}` });
@@ -217,6 +217,19 @@ export async function POST(request: Request) {
       return finish(steps);
     }
     return errorResponse(error);
+  }
+}
+
+// Retry network-level failures (connect timeouts) only; real errors are thrown straight away.
+async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const network = error instanceof Error && error.message === "fetch failed";
+      if (!network || i >= attempts) throw error;
+      await new Promise((r) => setTimeout(r, 1000 * i));
+    }
   }
 }
 
