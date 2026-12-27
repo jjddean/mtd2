@@ -1,10 +1,10 @@
 "use client"
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { toFraudHeaders } from "@/lib/hmrc/fraud-headers";
+import { toBrowserHeaders, type BrowserContext } from "@/lib/hmrc/fraud-headers";
 
 type FraudContextValue = {
-  context: Record<string, string>;
+  context: BrowserContext | null;
   getHeaders: () => Record<string, string>;
 };
 
@@ -19,44 +19,32 @@ function getOrCreateDeviceId() {
   return next;
 }
 
-async function fetchPublicIp() {
-  try {
-    const res = await fetch("https://api.ipify.org?format=json");
-    const json = await res.json();
-    return json.ip as string;
-  } catch {
-    return "";
-  }
-}
-
 export function FraudContextProvider({ children }: { children: React.ReactNode }) {
-  const [context, setContext] = useState<Record<string, string>>({});
+  const [context, setContext] = useState<BrowserContext | null>(null);
 
+  // Device values HMRC requires from the browser; the server adds IPs, user and vendor headers.
   useEffect(() => {
-    const load = async () => {
-      const publicIp = await fetchPublicIp();
-      const browserPlugins = Array.from(navigator.plugins ?? []).map((plugin) => plugin.name).join(",");
-      setContext({
-        deviceId: getOrCreateDeviceId(),
-        publicIp,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        browserPlugins,
-        userAgent: navigator.userAgent,
-        os: navigator.platform,
-        screenWidth: String(window.screen.width),
-        screenHeight: String(window.screen.height),
-        screenScale: String(window.devicePixelRatio ?? 1),
-        windowWidth: String(window.innerWidth),
-        windowHeight: String(window.innerHeight),
-      });
-    };
-    void load();
+    const read = (): BrowserContext => ({
+      deviceId: getOrCreateDeviceId(),
+      userAgent: navigator.userAgent,
+      screenWidth: window.screen.width,
+      screenHeight: window.screen.height,
+      screenScale: window.devicePixelRatio || 1,
+      colourDepth: window.screen.colorDepth,
+      windowWidth: window.innerWidth,
+      windowHeight: window.innerHeight,
+      utcOffsetMinutes: -new Date().getTimezoneOffset(),
+    });
+    setContext(read());
+    const onResize = () => setContext(read());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, []);
 
   const value = useMemo<FraudContextValue>(() => {
     return {
       context,
-      getHeaders: () => toFraudHeaders(context),
+      getHeaders: () => (context ? toBrowserHeaders(context) : {}),
     };
   }, [context]);
 

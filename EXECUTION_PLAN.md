@@ -84,10 +84,10 @@
 - **T5**: Runtime check baseline
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/testing
 - **T6**: Data/domain/API version implementation
-  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/business-details-api/1.0
+  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/business-details-api/2.0
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/obligations-api/3.0
-  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-employment-business-api/4.0
-  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-calculations-api/6.0
+  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-employment-business-api/5.0
+  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-calculations-api/8.0
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-assessment-bsas-api/6.0
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-losses-api/5.0
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-assessment-individual-details-api/2.0
@@ -144,11 +144,11 @@
   - Why this applies: Establishes sandbox-first runtime verification patterns and test user approach.
   - Acceptance evidence: App run logs and route render checks captured against sandbox/testing assumptions.
 - **T6**
-  - Primary doc: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-employment-business-api/4.0
+  - Primary doc: https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-employment-business-api/5.0
   - Supporting docs:
-    - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/business-details-api/1.0
+    - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/business-details-api/2.0
     - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/obligations-api/3.0
-    - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-calculations-api/6.0
+    - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-calculations-api/8.0
     - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-assessment-bsas-api/6.0
     - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-losses-api/5.0
     - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-assessment-individual-details-api/2.0
@@ -239,10 +239,10 @@
 ### HMRC References Per Resource Area
 
 - **HMRC Integration (`lib/hmrc/*`)**
-  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/business-details-api/1.0
+  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/business-details-api/2.0
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/obligations-api/3.0
-  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-employment-business-api/4.0
-  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-calculations-api/6.0
+  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-employment-business-api/5.0
+  - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-calculations-api/8.0
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/self-assessment-bsas-api/6.0
   - https://developer.service.hmrc.gov.uk/api-documentation/docs/api/service/individual-losses-api/5.0
 - **Auth**
@@ -450,7 +450,12 @@
   - Completed: Added authenticated R2 retention cleanup API and settings control to delete old files by age, including synchronized file-metadata removal in Convex.
   - Validation: Cleanup path compiles with bounded retention window, R2 object deletion, and Convex key-based metadata deletion.
 
-## 9) Deferred Integrations (Awaiting Keys)
+## 9) API Version Update (2026-12-08)
+
+- Sandbox probe on 2026-12-08: Business Details 1.0, Self-Employment Business 4.0 and Individual Calculations 6.0 return 404 (no longer served). Obligations 3.0 still served.
+- `lib/hmrc/api.ts` now targets Business Details 2.0, Obligations 3.0, Self-Employment Business 5.0 (cumulative quarterly updates), Individual Calculations 8.0. References above updated to match.
+
+## 10) Deferred Integrations (Awaiting Keys)
 
 - **Cloudflare integration**
   - Status: Upload + secure signed-read + transaction-level linking + retention cleanup implemented.

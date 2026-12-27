@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
@@ -8,6 +8,9 @@ import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { IconArrowRight, IconLink, IconPlugConnectedX } from "@tabler/icons-react"
 import { useFraudHeaders } from "@/components/providers/fraud-context-provider"
+import { callHmrcRoute } from "@/lib/hmrc/browser"
+import { currentTaxYear, quarterForPeriodEnd, type Quarter } from "@/lib/hmrc/tax-periods"
+import type { ObligationsResponse } from "@/lib/hmrc/api"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,8 +21,21 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
-type Obligation = { id: string; dueDate: string; period: string; status: string }
+function previousTaxYear(taxYear: string) {
+  const start = Number(taxYear.slice(0, 4)) - 1
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`
+}
+
+type Obligation = {
+  key: string
+  quarter: Quarter | null
+  periodStartDate: string
+  periodEndDate: string
+  dueDate: string
+  status: "open" | "fulfilled"
+}
 
 function dueBadgeVariant(dueDate: string) {
   const today = new Date()
@@ -30,66 +46,53 @@ function dueBadgeVariant(dueDate: string) {
   return "outline"
 }
 
-function guessPeriodLabel(id: string) {
-  const normalized = id.toUpperCase()
-  if (normalized.includes("Q1")) return "Q1"
-  if (normalized.includes("Q2")) return "Q2"
-  if (normalized.includes("Q3")) return "Q3"
-  if (normalized.includes("Q4")) return "Q4"
-  return "Q1"
-}
-
 export default function Page() {
   const router = useRouter()
   const { userId } = useAuth()
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
-  const periods = useQuery(api.periods.listByClerk, userId ? { clerkUserId: userId } : "skip")
-  const logs = useQuery(api.periods.listRecentLogs, userId ? { clerkUserId: userId, limit: 5 } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
+  const periods = useQuery(api.periods.listByClerk, userId ? {} : "skip")
+  const logs = useQuery(api.periods.listRecentLogs, userId ? { limit: 5 } : "skip")
   const currentBusiness = businesses?.[0]
   const { getHeaders } = useFraudHeaders()
-  const [isConnected, setIsConnected] = useState(false)
-  const [authorizeUrl, setAuthorizeUrl] = useState("")
-  const [obligations, setObligations] = useState<Obligation[]>([
-    { id: "Q1", dueDate: "2026-04-05", period: "6 Apr 2025 – 5 Jul 2025", status: "open" },
-    { id: "Q2", dueDate: "2026-07-05", period: "6 Jul 2025 – 5 Oct 2025", status: "open" },
-  ])
+  const hmrcStatus = useQuery(api.hmrcTokens.getStatus, userId ? {} : "skip")
+  const isConnected = Boolean(hmrcStatus?.connected)
+  const [obligations, setObligations] = useState<Obligation[]>([])
+  const [obligationsError, setObligationsError] = useState("")
+  const thisYear = currentTaxYear()
+  const [taxYear, setTaxYear] = useState(thisYear)
 
   useEffect(() => {
+    if (businesses === undefined || hmrcStatus === undefined) return
     const run = async () => {
-      const tokenResponse = await fetch("/api/hmrc/token", {
-        headers: { "X-FPH-Context": JSON.stringify(getHeaders()) },
-      })
-      const tokenBody = await tokenResponse.json()
-      setIsConnected(Boolean(tokenBody.connected))
-      setAuthorizeUrl(tokenBody.authorizeUrl ?? "")
-      if (tokenBody.connected && !currentBusiness) {
+      if (!hmrcStatus.connected) return
+      setObligations([])
+      if (!currentBusiness?.businessId) {
         router.push("/dashboard/onboarding")
         return
       }
-      if (!tokenBody.connected) return
-      const nino = currentBusiness?.nino ?? "QQ123456C"
-      const from = "2025-04-06"
-      const to = "2026-04-05"
-      const obligationsResponse = await fetch(`/api/hmrc/obligations?nino=${nino}&from=${from}&to=${to}`, {
-        headers: { "X-FPH-Context": JSON.stringify(getHeaders()) },
-      })
-      if (!obligationsResponse.ok) return
-      const payload = await obligationsResponse.json()
-      const hmrcItems = payload?.obligations ?? payload?.obligationDetails ?? []
-      if (!Array.isArray(hmrcItems) || !hmrcItems.length) return
+      const result = await callHmrcRoute<ObligationsResponse>(`/api/hmrc/obligations?taxYear=${taxYear}`, getHeaders)
+      if (!result.ok) {
+        setObligationsError(result.message)
+        return
+      }
+      setObligationsError("")
       setObligations(
-        hmrcItems.map((item: { obligationId?: string; due?: string; from?: string; to?: string; status?: string }, index: number) => ({
-          id: item.obligationId ?? `Q${index + 1}`,
-          dueDate: item.due ?? "2026-04-05",
-          period: `${item.from ?? "Start"} – ${item.to ?? "End"}`,
-          status: item.status ?? "open",
-        }))
+        result.data.obligations.flatMap((group) =>
+          group.obligationDetails.map((item) => ({
+            key: `${group.businessId}-${item.periodStartDate}-${item.periodEndDate}`,
+            quarter: quarterForPeriodEnd(taxYear, item.periodEndDate),
+            periodStartDate: item.periodStartDate,
+            periodEndDate: item.periodEndDate,
+            dueDate: item.dueDate,
+            status: item.status,
+          }))
+        )
       )
     }
     void run()
-  }, [currentBusiness, currentBusiness?.nino, getHeaders, router])
+  }, [businesses, hmrcStatus, currentBusiness?.businessId, getHeaders, router, taxYear])
 
-  const connectUrl = useMemo(() => authorizeUrl || "/dashboard/settings", [authorizeUrl])
+  const connectUrl = "/auth/hmrc/start"
 
   return (
     <div className="px-4 lg:px-6">
@@ -124,35 +127,59 @@ export default function Page() {
           )}
         </CardContent>
       </Card>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {isConnected ? (
+        <div className="mb-4 flex items-center gap-3">
+          <span className="text-sm font-medium">Obligations for</span>
+          <Select value={taxYear} onValueChange={setTaxYear}>
+            <SelectTrigger className="w-32" aria-label="Tax year">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[previousTaxYear(thisYear), thisYear].map((ty) => (
+                <SelectItem key={ty} value={ty}>{ty}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+      {obligationsError ? (
+        <Card className="mb-4">
+          <CardContent className="text-sm text-destructive pt-6">Could not load obligations: {obligationsError}</CardContent>
+        </Card>
+      ) : null}
+      {isConnected && !obligationsError && !obligations.length ? (
+        <div className="text-muted-foreground mb-4 text-sm">No obligations returned by HMRC for {taxYear}.</div>
+      ) : null}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
         {obligations.map((item) => (
-          <Card key={item.id}>
+          <Card key={item.key}>
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base">{item.id} obligation</CardTitle>
-                <Badge variant={dueBadgeVariant(item.dueDate)}>
+                <CardTitle className="text-base">
+                  {item.quarter ?? "Period"} · {item.status === "fulfilled" ? "Submitted" : "Open"}
+                </CardTitle>
+                <Badge variant={item.status === "fulfilled" ? "outline" : dueBadgeVariant(item.dueDate)}>
                   Due {new Date(item.dueDate).toLocaleDateString("en-GB")}
                 </Badge>
               </div>
-              <CardDescription>{item.period}</CardDescription>
+              <CardDescription>
+                {new Date(item.periodStartDate).toLocaleDateString("en-GB")} – {new Date(item.periodEndDate).toLocaleDateString("en-GB")}
+              </CardDescription>
             </CardHeader>
-            <CardFooter className="gap-2">
-              <Button variant="outline" size="sm" asChild>
-                <Link href={`/dashboard/quarterly?taxYear=2025-26&period=${guessPeriodLabel(item.id)}`}>
-                  View details
-                </Link>
-              </Button>
-              <Button size="sm" asChild>
-                <Link href={`/dashboard/quarterly?taxYear=2025-26&period=${guessPeriodLabel(item.id)}`}>
-                  Prepare update
-                  <IconArrowRight className="size-4" />
-                </Link>
-              </Button>
-            </CardFooter>
+            {item.quarter ? (
+              <CardFooter className="gap-2">
+                <Button size="sm" asChild>
+                  <Link href={`/dashboard/quarterly?taxYear=${taxYear}&period=${item.quarter}`}>
+                    {item.status === "fulfilled" ? "Review / resubmit" : "Prepare update"}
+                    <IconArrowRight className="size-4" />
+                  </Link>
+                </Button>
+              </CardFooter>
+            ) : null}
           </Card>
         ))}
       </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Recent submissions</CardTitle>

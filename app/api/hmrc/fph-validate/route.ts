@@ -2,33 +2,43 @@ import { NextResponse } from "next/server";
 import { requireClerkUser, requireFphContext } from "@/lib/hmrc/route-helpers";
 import { writeTrailLog } from "@/lib/trail-log";
 
+// All 16 headers HMRC requires for WEB_APP_VIA_SERVER.
+const REQUIRED = [
+  "Gov-Client-Connection-Method",
+  "Gov-Client-Browser-JS-User-Agent",
+  "Gov-Client-Device-ID",
+  "Gov-Client-Multi-Factor",
+  "Gov-Client-Public-IP",
+  "Gov-Client-Public-IP-Timestamp",
+  "Gov-Client-Public-Port",
+  "Gov-Client-Screens",
+  "Gov-Client-Timezone",
+  "Gov-Client-User-IDs",
+  "Gov-Client-Window-Size",
+  "Gov-Vendor-Forwarded",
+  "Gov-Vendor-License-IDs",
+  "Gov-Vendor-Product-Name",
+  "Gov-Vendor-Public-IP",
+  "Gov-Vendor-Version",
+];
+
+// Local check: shows the fraud prevention headers this request would send to HMRC and which are missing.
+// It does not call HMRC.
 export async function POST(request: Request) {
   const userId = await requireClerkUser();
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const context = requireFphContext(request);
-  if (!context) {
+  const headers = await requireFphContext(request);
+  if (!headers) {
     return NextResponse.json({ error: "Missing X-FPH-Context" }, { status: 400 });
   }
-  const body = await request.json();
-  const headers = body?.headers as Record<string, string> | undefined;
-  if (!headers) {
-    return NextResponse.json({ valid: false, missing: ["headers"] }, { status: 400 });
-  }
-  const required = [
-    "Gov-Client-Connection-Method",
-    "Gov-Client-Device-ID",
-    "Gov-Client-Public-IP",
-    "Gov-Client-Timezone",
-    "Gov-Vendor-Version",
-  ];
-  const missing = required.filter((key) => !headers[key]);
+  const missing = REQUIRED.filter((key) => !headers[key]);
   await writeTrailLog({
     clerkUserId: userId,
     action: "fph_validated",
     entity: "fph",
     meta: { valid: missing.length === 0, missingCount: missing.length },
   });
-  return NextResponse.json({ valid: missing.length === 0, missing });
+  return NextResponse.json({ valid: missing.length === 0, missing, headers });
 }

@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
-import { ConvexHttpClient } from "convex/browser";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { api } from "@/convex/_generated/api";
 import { requireClerkUser } from "@/lib/hmrc/route-helpers";
-
-const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL ?? "");
+import { getUserConvex } from "@/lib/convex/server";
 
 function client() {
   const accessKeyId = process.env.CLOUDFLARE_R2_ACCESS_KEY_ID ?? process.env.R2_ACCESS_KEY_ID;
@@ -25,6 +23,7 @@ export async function POST(request: Request) {
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const convex = await getUserConvex();
   const bucket = process.env.R2_BUCKET_NAME;
   const s3 = client();
   if (!bucket || !s3) {
@@ -55,7 +54,6 @@ export async function POST(request: Request) {
     })
   );
   await convex.mutation(api.files.insertFile, {
-    clerkUserId: userId,
     transactionId: transactionId || undefined,
     periodKey: periodKey || undefined,
     key,

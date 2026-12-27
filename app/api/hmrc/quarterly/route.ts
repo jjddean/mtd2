@@ -1,31 +1,39 @@
 import { NextResponse } from "next/server";
-import { getValidHmrcToken } from "@/lib/auth/hmrc-tokens";
-import { submitSEPeriodSummary } from "@/lib/hmrc/api";
-import { requireClerkUser, requireFphContext } from "@/lib/hmrc/route-helpers";
+import { getUserConvex } from "@/lib/convex/server";
+import { submitQuarterFromTransactions } from "@/lib/hmrc/quarterly";
+import { errorResponse, hmrcRouteContext, RouteError } from "@/lib/hmrc/route-helpers";
+import { isTaxYear, type Quarter } from "@/lib/hmrc/tax-periods";
 import { writeTrailLog } from "@/lib/trail-log";
 
+// Submits a cumulative quarterly update. Figures are computed here from the user's stored
+// transactions (tax-year start to quarter end); the client only chooses the period.
 export async function POST(request: Request) {
-  const userId = await requireClerkUser();
-  if (!userId) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const ctx = await hmrcRouteContext(request, { requireBusinessId: true });
+    const body = await request.json().catch(() => ({}));
+    const taxYear = String(body?.taxYear ?? "");
+    const quarter = String(body?.quarter ?? "") as Quarter;
+    if (!isTaxYear(taxYear) || !["Q1", "Q2", "Q3", "Q4"].includes(quarter)) {
+      throw new RouteError(400, "INVALID_PERIOD", "taxYear (e.g. 2025-26) and quarter (Q1-Q4) are required");
+    }
+    const convex = await getUserConvex();
+    const result = await submitQuarterFromTransactions({
+      convex,
+      hmrc: ctx.hmrc,
+      nino: ctx.nino,
+      businessId: ctx.businessId!,
+      taxYear,
+      quarter,
+    });
+    const { periodKey, correlationId, summary, transactions } = result;
+    await writeTrailLog({
+      action: "hmrc_quarterly_submitted",
+      entity: "period",
+      entityId: periodKey,
+      meta: { correlationId, transactions },
+    });
+    return NextResponse.json({ ok: true, correlationId, summary, transactions });
+  } catch (error) {
+    return errorResponse(error);
   }
-  const fraudHeaders = requireFphContext(request);
-  if (!fraudHeaders) {
-    return NextResponse.json({ error: "Missing X-FPH-Context" }, { status: 400 });
-  }
-  const body = await request.json();
-  const { nino, businessId, taxYear, periodId, payload } = body;
-  if (!nino || !businessId || !taxYear || !periodId || !payload) {
-    return NextResponse.json({ error: "Missing required payload fields" }, { status: 400 });
-  }
-  const token = await getValidHmrcToken(userId);
-  const data = await submitSEPeriodSummary(nino, businessId, taxYear, periodId, payload, token, fraudHeaders);
-  await writeTrailLog({
-    clerkUserId: userId,
-    action: "hmrc_quarterly_submitted",
-    entity: "period",
-    entityId: `${taxYear}-${periodId}`,
-    meta: { nino, businessId },
-  });
-  return NextResponse.json(data);
 }

@@ -18,6 +18,7 @@ import type * as businesses from "../businesses.js";
 import type * as files from "../files.js";
 import type * as hmrcTokens from "../hmrcTokens.js";
 import type * as http from "../http.js";
+import type * as lib_auth from "../lib/auth.js";
 import type * as paymentAttemptTypes from "../paymentAttemptTypes.js";
 import type * as paymentAttempts from "../paymentAttempts.js";
 import type * as periods from "../periods.js";
@@ -38,6 +39,7 @@ declare const fullApi: ApiFromModules<{
   files: typeof files;
   hmrcTokens: typeof hmrcTokens;
   http: typeof http;
+  "lib/auth": typeof lib_auth;
   paymentAttemptTypes: typeof paymentAttemptTypes;
   paymentAttempts: typeof paymentAttempts;
   periods: typeof periods;

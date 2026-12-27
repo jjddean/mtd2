@@ -5,6 +5,7 @@ import { useAuth } from "@clerk/nextjs"
 import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useFraudHeaders } from "@/components/providers/fraud-context-provider"
+import { parseBankCsv } from "@/lib/transactions/csv"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -40,19 +41,6 @@ type Transaction = {
   reviewed?: boolean
 }
 
-type IndexedHit = {
-  document?: {
-    id: string
-    date: string
-    description: string
-    debit: number
-    credit: number
-    category?: string
-    vatCode?: string
-    reviewed?: boolean
-  }
-}
-
 const categoryOptions = [
   "Sales",
   "Cost of goods sold",
@@ -68,36 +56,9 @@ const categoryOptions = [
 
 const vatOptions = ["20%", "5%", "0%", "Exempt", "Outside scope"]
 
-function parseDate(value: string) {
-  const bits = value.split("/")
-  if (bits.length !== 3) return value
-  return `${bits[2]}-${bits[1].padStart(2, "0")}-${bits[0].padStart(2, "0")}`
-}
-
-function parseAmount(raw: string) {
-  const value = Number(raw.replace(/,/g, "").trim())
-  return Number.isNaN(value) ? 0 : value
-}
-
-function parseCsv(csv: string): Transaction[] {
-  const rows = csv.split(/\r?\n/).filter(Boolean)
-  if (!rows.length) return []
-  const headers = rows[0].split(",").map((h) => h.trim().toLowerCase())
-  const dateIndex = headers.findIndex((h) => h.includes("date"))
-  const descriptionIndex = headers.findIndex((h) => h.includes("description") || h.includes("narrative"))
-  const debitIndex = headers.findIndex((h) => h === "debit" || h.includes("withdrawal"))
-  const creditIndex = headers.findIndex((h) => h === "credit" || h.includes("deposit"))
-  return rows.slice(1).map((line, idx) => {
-    const cols = line.split(",")
-    return {
-      id: `txn-${idx + 1}`,
-      date: parseDate(cols[dateIndex] ?? ""),
-      description: (cols[descriptionIndex] ?? "").trim(),
-      debit: parseAmount(cols[debitIndex] ?? "0"),
-      credit: parseAmount(cols[creditIndex] ?? "0"),
-      reviewed: false,
-    }
-  })
+// Category shown (and saved on review) when the user has not picked one.
+function defaultCategory(row: Transaction) {
+  return row.credit > 0 ? "Sales" : "Other expenses"
 }
 
 function classifyTransaction(transaction: Transaction) {
@@ -116,7 +77,7 @@ function classifyTransaction(transaction: Transaction) {
 
 export default function TransactionsPage() {
   const { userId } = useAuth()
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
   const currentBusiness = businesses?.[0]
   const markReviewed = useMutation(api.transactions.markReviewed)
   const removeTransaction = useMutation(api.transactions.remove)
@@ -124,16 +85,30 @@ export default function TransactionsPage() {
   const [taxYear, setTaxYear] = useState("2025-26")
   const [period, setPeriod] = useState("Q1")
   const periodKey = `${taxYear}-${period}`
-  const storedTransactions = useQuery(api.transactions.listByPeriod, { periodKey })
+
+  // Keep the chosen tax year and quarter in the address, so a reload or shared link opens the same period.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const ty = params.get("taxYear")
+    const q = params.get("period")
+    if (ty === "2025-26" || ty === "2026-27") setTaxYear(ty)
+    if (q === "Q1" || q === "Q2" || q === "Q3" || q === "Q4") setPeriod(q)
+  }, [])
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    url.searchParams.set("taxYear", taxYear)
+    url.searchParams.set("period", period)
+    window.history.replaceState(null, "", url)
+  }, [taxYear, period])
+  const storedTransactions = useQuery(api.transactions.listByPeriod, userId ? { periodKey } : "skip")
   const files = useQuery(
     api.files.listByPeriodForClerk,
-    userId ? { clerkUserId: userId, periodKey } : "skip"
+    userId ? { periodKey } : "skip"
   )
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [lowConfidenceOnly, setLowConfidenceOnly] = useState(false)
   const [syncStatus, setSyncStatus] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
-  const [searchResults, setSearchResults] = useState<Transaction[] | null>(null)
   const [selectedTransactionId, setSelectedTransactionId] = useState<string>("")
 
   useEffect(() => {
@@ -156,16 +131,24 @@ export default function TransactionsPage() {
 
   const reviewedCount = transactions.filter((t) => t.reviewed).length
   const displayRows = useMemo(
-    () => (searchResults ?? transactions).filter((t) => (lowConfidenceOnly ? (t.confidence ?? 0) < 0.7 : true)),
-    [transactions, searchResults, lowConfidenceOnly]
+    () => {
+      const q = searchQuery.trim().toLowerCase()
+      return transactions
+        .filter((t) => (lowConfidenceOnly ? (t.confidence ?? 0) < 0.7 : true))
+        .filter((t) => !q || t.description.toLowerCase().includes(q) || (t.category ?? "").toLowerCase().includes(q))
+    },
+    [transactions, searchQuery, lowConfidenceOnly]
   )
 
   const handleFile = async (file?: File) => {
     if (!file) return
-    const text = await file.text()
-    const rows = parseCsv(text)
-    setTransactions(rows)
-    if (!userId || !rows.length) return
+    const parsed = parseBankCsv(await file.text())
+    if (parsed.error) {
+      setSyncStatus(parsed.error)
+      return
+    }
+    const rows: Transaction[] = parsed.rows.map((row, idx) => ({ ...row, id: `txn-${idx + 1}`, reviewed: false }))
+    if (!userId) return
     const response = await fetch("/api/ingest", {
       method: "POST",
       headers: {
@@ -184,52 +167,10 @@ export default function TransactionsPage() {
       }),
     })
     const body = await response.json()
-    setSyncStatus(response.ok ? `Saved ${body.inserted} rows` : "Ingest failed")
-  }
-
-  const searchIndexed = async () => {
-    const response = await fetch(`/api/search/transactions?q=${encodeURIComponent(searchQuery)}&periodKey=${encodeURIComponent(periodKey)}`)
-    if (!response.ok) {
-      setSyncStatus("Typesense search failed")
-      return
-    }
-    const body = await response.json()
-    const hits = (body.hits ?? []) as IndexedHit[]
-    const mapped: Transaction[] = hits.map((hit, index) => ({
-      id: hit.document?.id ?? `search-${index + 1}`,
-      date: hit.document?.date ?? "",
-      description: hit.document?.description ?? "",
-      debit: Number(hit.document?.debit ?? 0),
-      credit: Number(hit.document?.credit ?? 0),
-      category: hit.document?.category,
-      vatCode: hit.document?.vatCode,
-      reviewed: hit.document?.reviewed,
-    }))
-    setSearchResults(mapped)
-    setSyncStatus(`Search returned ${mapped.length} rows`)
-  }
-
-  const syncRowsToIndex = async (rows: Transaction[]) => {
-    const payload = rows
-      .filter((row) => row._id)
-      .map((row) => ({
-        id: String(row._id),
-        periodKey,
-        date: row.date,
-        description: row.description,
-        debit: row.debit,
-        credit: row.credit,
-        category: row.category,
-        vatCode: row.vatCode,
-        reviewed: Boolean(row.reviewed),
-        businessId: currentBusiness?.businessId,
-      }))
-    if (!payload.length) return
-    await fetch("/api/search/transactions/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rows: payload }),
-    })
+    const skippedNote =
+      (parsed.skipped ? `, skipped ${parsed.skipped} unreadable row(s)` : "") +
+      (body.duplicates ? `, ${body.duplicates} already saved` : "")
+    setSyncStatus(response.ok ? `Saved ${body.inserted} rows${skippedNote}` : "Saving failed")
   }
 
   const uploadImage = async (file?: File) => {
@@ -307,7 +248,6 @@ export default function TransactionsPage() {
         })
       })
     )
-    await syncRowsToIndex(nextRows)
     setSyncStatus("AI classification complete")
   }
 
@@ -317,33 +257,26 @@ export default function TransactionsPage() {
     await markReviewed({
       transactionId: row._id as any,
       reviewed: Boolean(patch.reviewed ?? row.reviewed),
-      category: patch.category ?? row.category,
+      category: patch.category ?? row.category ?? defaultCategory(row),
       vatCode: patch.vatCode ?? row.vatCode,
       confidence: patch.confidence ?? row.confidence,
       reasoning: patch.reasoning ?? row.reasoning,
     })
-    await syncRowsToIndex([{ ...row, ...patch }])
   }
 
   const deleteRow = async (row: Transaction) => {
     if (!row._id) return
     await removeTransaction({ transactionId: row._id as any })
-    await fetch("/api/search/transactions/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: [String(row._id)] }),
-    })
     setTransactions((prev) => prev.filter((item) => item.id !== row.id))
-    setSearchResults((prev) => (prev ? prev.filter((item) => item.id !== row.id) : prev))
     setSyncStatus("Transaction deleted")
   }
 
   return (
-    <div className="px-4 lg:px-6 grid gap-4">
+    <div className="px-4 lg:px-6 grid gap-4 [&>*]:min-w-0">
       <Card>
         <CardHeader>
           <CardTitle>Upload transactions</CardTitle>
-          <CardDescription>Import CSV using DD/MM/YYYY and debit/credit columns.</CardDescription>
+          <CardDescription>Import a bank statement CSV: a date column plus Amount, or Debit/Credit (Paid out/Paid in) columns.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <label
@@ -357,7 +290,7 @@ export default function TransactionsPage() {
           >
             Drag and drop CSV here, or click to select file
           </label>
-          <Input id="csv-input" type="file" accept=".csv" className="hidden" onChange={(e) => handleFile(e.target.files?.[0])} />
+          <Input id="csv-input" type="file" accept=".csv" className="hidden" onChange={(e) => { void handleFile(e.target.files?.[0]); e.target.value = "" }} />
           <Input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => uploadImage(e.target.files?.[0])} />
           <div className="flex flex-wrap items-center gap-2">
             <Select value={taxYear} onValueChange={setTaxYear}>
@@ -402,19 +335,11 @@ export default function TransactionsPage() {
               </SelectContent>
             </Select>
             <Input
-              placeholder="Search description/category (Typesense)"
+              placeholder="Search description or category"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               className="w-72"
             />
-            <Button variant="outline" onClick={searchIndexed}>
-              Search index
-            </Button>
-            {searchResults ? (
-              <Button variant="ghost" onClick={() => setSearchResults(null)}>
-                Clear search
-              </Button>
-            ) : null}
             <Button variant="outline" onClick={() => setLowConfidenceOnly((v) => !v)} disabled={!transactions.length}>
               {lowConfidenceOnly ? "Show all" : "Filter low confidence"}
             </Button>
@@ -479,7 +404,7 @@ export default function TransactionsPage() {
                     <TableCell className="text-right">{row.credit.toFixed(2)}</TableCell>
                     <TableCell>
                       <Select
-                        value={row.category ?? "Other expenses"}
+                        value={row.category ?? defaultCategory(row)}
                         onValueChange={(value) => persistRow(row, { category: value })}
                       >
                         <SelectTrigger className="w-44">

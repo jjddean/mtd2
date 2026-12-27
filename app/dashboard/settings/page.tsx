@@ -14,15 +14,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 export default function SettingsPage() {
   const { userId } = useAuth()
-  const businesses = useQuery(api.businesses.listByClerk, userId ? { clerkUserId: userId } : "skip")
+  const businesses = useQuery(api.businesses.listByClerk, userId ? {} : "skip")
   const currentBusiness = businesses?.[0]
   const { context, getHeaders } = useFraudHeaders()
   const [connected, setConnected] = useState(false)
   const [authorizeUrl, setAuthorizeUrl] = useState("")
   const [expiresAt, setExpiresAt] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
-  const [fphPayload, setFphPayload] = useState("")
-  const [fphResult, setFphResult] = useState("")
+  const [connectionMessage, setConnectionMessage] = useState("")
+  const [fphResult, setFphResult] = useState<{ missing: string[]; headers: Record<string, string> } | null>(null)
   const [retentionDays, setRetentionDays] = useState("90")
   const [retentionResult, setRetentionResult] = useState("")
 
@@ -45,23 +45,12 @@ export default function SettingsPage() {
   }
 
   const validateFph = async () => {
-    let payload: Record<string, string>
-    try {
-      payload = fphPayload ? JSON.parse(fphPayload) : getHeaders()
-    } catch {
-      setFphResult("Invalid JSON payload")
-      return
-    }
     const response = await fetch("/api/hmrc/fph-validate", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-FPH-Context": JSON.stringify(getHeaders()),
-      },
-      body: JSON.stringify({ headers: payload }),
+      headers: { "X-FPH-Context": JSON.stringify(getHeaders()) },
     })
     const body = await response.json()
-    setFphResult(body.valid ? "Valid payload format" : `Missing: ${(body.missing ?? []).join(", ")}`)
+    setFphResult(response.ok ? { missing: body.missing ?? [], headers: body.headers ?? {} } : { missing: [body.error ?? "Check failed"], headers: {} })
   }
 
   const disconnect = async () => {
@@ -72,11 +61,11 @@ export default function SettingsPage() {
       },
     })
     if (!response.ok) {
-      setFphResult("Disconnect failed")
+      setConnectionMessage("Disconnect failed")
       return
     }
     setConnected(false)
-    setFphResult("Disconnected")
+    setConnectionMessage("Disconnected")
     await checkHmrcStatus()
   }
 
@@ -94,20 +83,13 @@ export default function SettingsPage() {
     setRetentionResult(`Deleted ${body.deleted} files older than ${body.cutoffDays} days`)
   }
 
+  const hmrcStatus = useQuery(api.hmrcTokens.getStatus, userId ? {} : "skip")
   useEffect(() => {
-    const run = async () => {
-      const response = await fetch("/api/hmrc/token", {
-        headers: {
-          "X-FPH-Context": JSON.stringify(getHeaders()),
-        },
-      })
-      const body = await response.json()
-      setConnected(Boolean(body.connected))
-      setAuthorizeUrl(body.authorizeUrl ?? "")
-      setExpiresAt(body.expiresAt ?? null)
-    }
-    void run()
-  }, [getHeaders])
+    if (!hmrcStatus) return
+    setConnected(hmrcStatus.connected)
+    setExpiresAt(hmrcStatus.expiresAt)
+    setAuthorizeUrl(hmrcStatus.connected ? "" : "/auth/hmrc/start")
+  }, [hmrcStatus])
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000)
@@ -115,7 +97,7 @@ export default function SettingsPage() {
   }, [])
 
   return (
-    <div className="px-4 lg:px-6 grid gap-4">
+    <div className="px-4 lg:px-6 grid gap-4 [&>*]:min-w-0">
       <Card>
         <CardHeader>
           <CardTitle>HMRC token status</CardTitle>
@@ -126,7 +108,13 @@ export default function SettingsPage() {
             <span className="text-sm">Status</span>
             <Badge>{connected ? "Connected" : "Not connected"}</Badge>
           </div>
-          <div className="text-sm">Expiry countdown: {expiryMinutes} minutes</div>
+          <div className="text-sm">
+            {!connected
+              ? "Access token: none"
+              : expiryMinutes > 0
+                ? `Access token valid for ${expiryMinutes} more minutes`
+                : "Access token expired; it renews automatically on the next HMRC request"}
+          </div>
           <div className="text-sm">NINO: {currentBusiness?.nino ?? "Not set"}</div>
           <div className="text-sm">UTR: {currentBusiness?.utr ?? "Not set"}</div>
           <div className="md:col-span-2">
@@ -139,34 +127,31 @@ export default function SettingsPage() {
               </Button>
             </div>
           ) : null}
-          <div className="text-sm md:col-span-2">Device ID: {context.deviceId ?? "loading"}</div>
+          <div className="text-sm md:col-span-2">Device ID: {context?.deviceId ?? "loading"}</div>
           <div className="md:col-span-2">
             <Button variant="destructive" onClick={disconnect}>Disconnect HMRC</Button>
+            {connectionMessage ? <span className="ml-2 text-sm">{connectionMessage}</span> : null}
           </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>FPH validator (sandbox)</CardTitle>
-          <CardDescription>Validate outgoing fraud prevention context payload.</CardDescription>
+          <CardTitle>Fraud prevention headers</CardTitle>
+          <CardDescription>The headers this browser would send to HMRC (local check, does not call HMRC).</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
-          <div className="grid gap-2">
-            <Label htmlFor="fph-payload">FPH context</Label>
-            <Input
-              id="fph-payload"
-              value={fphPayload}
-              onChange={(e) => setFphPayload(e.target.value)}
-              placeholder='{"Gov-Client-Public-IP":"198.51.100.1"}'
-            />
+          <div>
+            <Button onClick={validateFph}>Check headers</Button>
           </div>
-          <div className="flex items-center gap-2">
-            <Button onClick={validateFph}>
-              Validate
-            </Button>
-            {fphResult ? <Badge variant="outline">{fphResult}</Badge> : null}
-          </div>
+          {fphResult ? (
+            <div className="grid gap-2 text-sm">
+              <div>{fphResult.missing.length ? `Missing: ${fphResult.missing.join(", ")}` : "All 16 headers present"}</div>
+              <pre className="overflow-x-auto rounded-md border p-3 text-xs">
+                {Object.entries(fphResult.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}
+              </pre>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

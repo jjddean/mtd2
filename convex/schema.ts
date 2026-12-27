@@ -56,7 +56,9 @@ export default defineSchema({
     })
       .index("byClerk", ["clerkUserId"])
       .index("byPeriod", ["periodKey"])
-      .index("byBusiness", ["businessId"]),
+      .index("byBusiness", ["businessId"])
+      .index("byClerkPeriod", ["clerkUserId", "periodKey"])
+      .index("byClerkBusiness", ["clerkUserId", "businessId"]),
     periods: defineTable({
       clerkUserId: v.string(),
       businessId: v.optional(v.string()),
@@ -71,7 +73,8 @@ export default defineSchema({
     })
       .index("byClerk", ["clerkUserId"])
       .index("byPeriodKey", ["periodKey"])
-      .index("byBusiness", ["businessId"]),
+      .index("byBusiness", ["businessId"])
+      .index("byClerkPeriodKey", ["clerkUserId", "periodKey"]),
     agentClients: defineTable({
       clerkUserId: v.string(),
       nino: v.string(),
@@ -94,7 +97,9 @@ export default defineSchema({
       createdAt: v.number(),
     })
       .index("byClerk", ["clerkUserId"])
-      .index("byPeriodKey", ["periodKey"]),
+      .index("byPeriodKey", ["periodKey"])
+      .index("byClerkPeriod", ["clerkUserId", "periodKey"])
+      .index("byClerkKey", ["clerkUserId", "key"]),
     auditLog: defineTable({
       clerkUserId: v.string(),
       action: v.string(),

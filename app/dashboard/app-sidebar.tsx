@@ -26,7 +26,6 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { ChatMaxingIconColoured } from "@/components/logo"
-import { Badge } from "@/components/ui/badge"
 import Link from "next/link"
 
 const data = {
@@ -55,6 +54,7 @@ const data = {
       title: "Year End",
       url: "/dashboard/year-end",
       icon: IconFileText,
+      sandboxOnly: true,
     },
     {
       title: "Agents",
@@ -73,10 +73,17 @@ const data = {
       url: "/dashboard/onboarding",
       icon: IconBolt,
     },
+    {
+      title: "Sandbox journey",
+      url: "/dashboard/sandbox",
+      icon: IconRobot,
+      sandboxOnly: true,
+    },
   ],
 }
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+export function AppSidebar({ sandbox, ...props }: React.ComponentProps<typeof Sidebar> & { sandbox: boolean }) {
+  const visible = <T extends { sandboxOnly?: boolean }>(items: T[]) => items.filter((item) => sandbox || !item.sandboxOnly)
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
@@ -88,16 +95,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             >
               <Link href="/">
                 <ChatMaxingIconColoured className="!size-6" />
-                <span className="text-base font-semibold">Starter DIY</span>
-                <Badge variant="outline" className="text-muted-foreground  text-xs">Demo</Badge>
+                <span className="text-base font-semibold">MTD2</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={data.navMain} />
-        <NavSecondary items={data.navSecondary} className="mt-auto" />
+        <NavMain items={visible(data.navMain)} />
+        <NavSecondary items={visible(data.navSecondary)} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
         <NavUser />
