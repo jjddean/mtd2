@@ -143,16 +143,23 @@ export async function POST(request: Request) {
       steps.push({ step: "Test transactions", ok: true, detail: `Using ${inRange.length} existing transactions in ${taxYear} Q1` });
     }
 
-    // 4. Q1 cumulative update
+    // 4. Cumulative update. HMRC rejects an end date earlier than one already sent, so resend the latest
+    //    quarter already submitted for this year (Q1 if none).
+    const periods = await convex.query(api.periods.listByClerk, {});
+    const order = ["Q1", "Q2", "Q3", "Q4"] as const;
+    const quarter = order.reduce<(typeof order)[number]>(
+      (latest, q) => (periods.some((p) => p.periodKey === `${taxYear}-${q}` && p.status === "submitted") ? q : latest),
+      "Q1",
+    );
     try {
-      const sub = await submitQuarterFromTransactions({ convex, hmrc, nino, businessId, taxYear, quarter: "Q1" });
+      const sub = await submitQuarterFromTransactions({ convex, hmrc, nino, businessId, taxYear, quarter });
       steps.push({
-        step: `Submit ${taxYear} Q1`,
+        step: `Submit ${taxYear} ${quarter}`,
         ok: true,
         detail: `Accepted. Turnover £${sub.summary.periodIncome.turnover}, expenses £${sub.summary.periodExpenses.consolidatedExpenses}. HMRC ref ${sub.correlationId ?? "none"}`,
       });
     } catch (error) {
-      steps.push({ step: `Submit ${taxYear} Q1`, ok: false, detail: describe(error) });
+      steps.push({ step: `Submit ${taxYear} ${quarter}`, ok: false, detail: describe(error) });
       return NextResponse.json({ steps });
     }
 
