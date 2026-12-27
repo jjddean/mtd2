@@ -85,6 +85,21 @@ export default function TransactionsPage() {
   const [taxYear, setTaxYear] = useState("2025-26")
   const [period, setPeriod] = useState("Q1")
   const periodKey = `${taxYear}-${period}`
+
+  // Keep the chosen tax year and quarter in the address, so a reload or shared link opens the same period.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const ty = params.get("taxYear")
+    const q = params.get("period")
+    if (ty === "2025-26" || ty === "2026-27") setTaxYear(ty)
+    if (q === "Q1" || q === "Q2" || q === "Q3" || q === "Q4") setPeriod(q)
+  }, [])
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    url.searchParams.set("taxYear", taxYear)
+    url.searchParams.set("period", period)
+    window.history.replaceState(null, "", url)
+  }, [taxYear, period])
   const storedTransactions = useQuery(api.transactions.listByPeriod, userId ? { periodKey } : "skip")
   const files = useQuery(
     api.files.listByPeriodForClerk,
