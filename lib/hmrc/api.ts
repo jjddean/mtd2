@@ -1,6 +1,6 @@
 // HMRC MTD Income Tax API wrappers. Versions confirmed against the HMRC sandbox on 2026-12-08:
 // Business Details 2.0, Obligations 3.0, Self-Employment Business 5.0, Individual Calculations 9.0.
-import { hmrcRequest } from "./client";
+import { HmrcError, hmrcRequest } from "./client";
 
 type Ctx = { token: string; fraudHeaders: Record<string, string> };
 
@@ -46,13 +46,19 @@ export async function getIncomeExpenditureObligations(
     if (value) params.set(key, value);
   }
   const qs = params.toString();
-  const res = await hmrcRequest<ObligationsResponse>({
-    ...ctx,
-    method: "GET",
-    version: "3.0",
-    path: `/obligations/details/${enc(nino)}/income-and-expenditure${qs ? `?${qs}` : ""}`,
-  });
-  return res.data ?? { obligations: [] };
+  try {
+    const res = await hmrcRequest<ObligationsResponse>({
+      ...ctx,
+      method: "GET",
+      version: "3.0",
+      path: `/obligations/details/${enc(nino)}/income-and-expenditure${qs ? `?${qs}` : ""}`,
+    });
+    return res.data ?? { obligations: [] };
+  } catch (error) {
+    // HMRC answers 404 when there are no obligations for the query: that is an empty list, not an error.
+    if (error instanceof HmrcError && error.status === 404) return { obligations: [] };
+    throw error;
+  }
 }
 
 export type CumulativePeriodSummary = {

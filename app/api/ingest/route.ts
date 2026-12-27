@@ -3,7 +3,6 @@ import { api } from "@/convex/_generated/api";
 import { requireClerkUser } from "@/lib/hmrc/route-helpers";
 import { getUserConvex } from "@/lib/convex/server";
 import { writeTrailLog } from "@/lib/trail-log";
-import { upsertTransactionsDocuments } from "@/lib/typesense/client";
 
 export async function POST(request: Request) {
   const userId = await requireClerkUser();
@@ -29,18 +28,5 @@ export async function POST(request: Request) {
     entityId: periodKey,
     meta: { inserted: ids.length, source },
   });
-  await upsertTransactionsDocuments(
-    rows.map((row: { date: string; description: string; debit: number; credit: number }, index: number) => ({
-      id: String(ids[index]),
-      clerkUserId: userId,
-      businessId: businessId ?? "",
-      periodKey,
-      date: row.date,
-      description: row.description,
-      debit: row.debit,
-      credit: row.credit,
-      reviewed: false,
-    }))
-  );
   return NextResponse.json({ inserted: ids.length });
 }

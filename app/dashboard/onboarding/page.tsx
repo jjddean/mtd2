@@ -102,7 +102,7 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="px-4 lg:px-6 grid gap-4">
+    <div className="px-4 lg:px-6 grid gap-4 [&>*]:min-w-0">
       <Card className="mx-auto w-full max-w-3xl">
         <CardHeader>
           <CardTitle>MTD onboarding</CardTitle>

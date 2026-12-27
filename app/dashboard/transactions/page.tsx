@@ -40,19 +40,6 @@ type Transaction = {
   reviewed?: boolean
 }
 
-type IndexedHit = {
-  document?: {
-    id: string
-    date: string
-    description: string
-    debit: number
-    credit: number
-    category?: string
-    vatCode?: string
-    reviewed?: boolean
-  }
-}
-
 const categoryOptions = [
   "Sales",
   "Cost of goods sold",
@@ -133,7 +120,6 @@ export default function TransactionsPage() {
   const [lowConfidenceOnly, setLowConfidenceOnly] = useState(false)
   const [syncStatus, setSyncStatus] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
-  const [searchResults, setSearchResults] = useState<Transaction[] | null>(null)
   const [selectedTransactionId, setSelectedTransactionId] = useState<string>("")
 
   useEffect(() => {
@@ -156,8 +142,13 @@ export default function TransactionsPage() {
 
   const reviewedCount = transactions.filter((t) => t.reviewed).length
   const displayRows = useMemo(
-    () => (searchResults ?? transactions).filter((t) => (lowConfidenceOnly ? (t.confidence ?? 0) < 0.7 : true)),
-    [transactions, searchResults, lowConfidenceOnly]
+    () => {
+      const q = searchQuery.trim().toLowerCase()
+      return transactions
+        .filter((t) => (lowConfidenceOnly ? (t.confidence ?? 0) < 0.7 : true))
+        .filter((t) => !q || t.description.toLowerCase().includes(q) || (t.category ?? "").toLowerCase().includes(q))
+    },
+    [transactions, searchQuery, lowConfidenceOnly]
   )
 
   const handleFile = async (file?: File) => {
@@ -185,51 +176,6 @@ export default function TransactionsPage() {
     })
     const body = await response.json()
     setSyncStatus(response.ok ? `Saved ${body.inserted} rows` : "Ingest failed")
-  }
-
-  const searchIndexed = async () => {
-    const response = await fetch(`/api/search/transactions?q=${encodeURIComponent(searchQuery)}&periodKey=${encodeURIComponent(periodKey)}`)
-    if (!response.ok) {
-      setSyncStatus("Typesense search failed")
-      return
-    }
-    const body = await response.json()
-    const hits = (body.hits ?? []) as IndexedHit[]
-    const mapped: Transaction[] = hits.map((hit, index) => ({
-      id: hit.document?.id ?? `search-${index + 1}`,
-      date: hit.document?.date ?? "",
-      description: hit.document?.description ?? "",
-      debit: Number(hit.document?.debit ?? 0),
-      credit: Number(hit.document?.credit ?? 0),
-      category: hit.document?.category,
-      vatCode: hit.document?.vatCode,
-      reviewed: hit.document?.reviewed,
-    }))
-    setSearchResults(mapped)
-    setSyncStatus(`Search returned ${mapped.length} rows`)
-  }
-
-  const syncRowsToIndex = async (rows: Transaction[]) => {
-    const payload = rows
-      .filter((row) => row._id)
-      .map((row) => ({
-        id: String(row._id),
-        periodKey,
-        date: row.date,
-        description: row.description,
-        debit: row.debit,
-        credit: row.credit,
-        category: row.category,
-        vatCode: row.vatCode,
-        reviewed: Boolean(row.reviewed),
-        businessId: currentBusiness?.businessId,
-      }))
-    if (!payload.length) return
-    await fetch("/api/search/transactions/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rows: payload }),
-    })
   }
 
   const uploadImage = async (file?: File) => {
@@ -307,7 +253,6 @@ export default function TransactionsPage() {
         })
       })
     )
-    await syncRowsToIndex(nextRows)
     setSyncStatus("AI classification complete")
   }
 
@@ -322,24 +267,17 @@ export default function TransactionsPage() {
       confidence: patch.confidence ?? row.confidence,
       reasoning: patch.reasoning ?? row.reasoning,
     })
-    await syncRowsToIndex([{ ...row, ...patch }])
   }
 
   const deleteRow = async (row: Transaction) => {
     if (!row._id) return
     await removeTransaction({ transactionId: row._id as any })
-    await fetch("/api/search/transactions/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: [String(row._id)] }),
-    })
     setTransactions((prev) => prev.filter((item) => item.id !== row.id))
-    setSearchResults((prev) => (prev ? prev.filter((item) => item.id !== row.id) : prev))
     setSyncStatus("Transaction deleted")
   }
 
   return (
-    <div className="px-4 lg:px-6 grid gap-4">
+    <div className="px-4 lg:px-6 grid gap-4 [&>*]:min-w-0">
       <Card>
         <CardHeader>
           <CardTitle>Upload transactions</CardTitle>
@@ -402,19 +340,11 @@ export default function TransactionsPage() {
               </SelectContent>
             </Select>
             <Input
-              placeholder="Search description/category (Typesense)"
+              placeholder="Search description or category"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               className="w-72"
             />
-            <Button variant="outline" onClick={searchIndexed}>
-              Search index
-            </Button>
-            {searchResults ? (
-              <Button variant="ghost" onClick={() => setSearchResults(null)}>
-                Clear search
-              </Button>
-            ) : null}
             <Button variant="outline" onClick={() => setLowConfidenceOnly((v) => !v)} disabled={!transactions.length}>
               {lowConfidenceOnly ? "Show all" : "Filter low confidence"}
             </Button>

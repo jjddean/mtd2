@@ -127,7 +127,7 @@ export default function Page() {
       {isConnected && !obligationsError && !obligations.length ? (
         <div className="text-muted-foreground mb-4 text-sm">No obligations returned by HMRC for {taxYear}.</div>
       ) : null}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
         {obligations.map((item) => (
           <Card key={item.key}>
             <CardHeader>
@@ -156,7 +156,7 @@ export default function Page() {
           </Card>
         ))}
       </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Recent submissions</CardTitle>

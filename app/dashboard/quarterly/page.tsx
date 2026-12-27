@@ -112,7 +112,7 @@ export default function QuarterlyPage() {
   }
 
   return (
-    <div className="px-4 lg:px-6 grid gap-4">
+    <div className="px-4 lg:px-6 grid gap-4 [&>*]:min-w-0">
       <Card>
         <CardHeader>
           <CardTitle>Quarterly update</CardTitle>
