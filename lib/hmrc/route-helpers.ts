@@ -1,4 +1,5 @@
-import { auth } from "@clerk/nextjs/server";
+import { auth, clerkClient } from "@clerk/nextjs/server";
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import { getUserConvex } from "@/lib/convex/server";
@@ -32,7 +33,24 @@ export async function requireFphContext(request: Request) {
     vendorIp: await vendorPublicIp(request),
     userId,
     receivedAt: new Date(),
+    multiFactor: await multiFactorUsed(userId),
   });
+}
+
+// If this session was verified with a second factor, describe it for Gov-Client-Multi-Factor.
+// Clerk reports minutes since the second factor was verified (-1 when none was used).
+async function multiFactorUsed(userId: string) {
+  const { factorVerificationAge } = await auth();
+  const minutes = factorVerificationAge?.[1] ?? -1;
+  if (minutes < 0) return null;
+  const user = await (await clerkClient()).users.getUser(userId).catch(() => null);
+  const type = user?.totpEnabled ? "TOTP" : "AUTH_CODE";
+  const salt = process.env.FPH_HASH_SALT ?? "mtd2";
+  return {
+    type,
+    verifiedAt: new Date(Date.now() - minutes * 60_000),
+    uniqueReference: createHash("sha256").update(`${salt}:${userId}:${type}`).digest("hex"),
+  } as const;
 }
 
 // The hosting proxy (Vercel) overwrites X-Forwarded-For, so its first entry is the client's public IP.
