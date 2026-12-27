@@ -5,6 +5,7 @@ import { useAuth } from "@clerk/nextjs"
 import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { useFraudHeaders } from "@/components/providers/fraud-context-provider"
+import { parseBankCsv } from "@/lib/transactions/csv"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -55,41 +56,9 @@ const categoryOptions = [
 
 const vatOptions = ["20%", "5%", "0%", "Exempt", "Outside scope"]
 
-function parseDate(value: string) {
-  const bits = value.split("/")
-  if (bits.length !== 3) return value
-  return `${bits[2]}-${bits[1].padStart(2, "0")}-${bits[0].padStart(2, "0")}`
-}
-
-function parseAmount(raw: string) {
-  const value = Number(raw.replace(/,/g, "").trim())
-  return Number.isNaN(value) ? 0 : value
-}
-
 // Category shown (and saved on review) when the user has not picked one.
 function defaultCategory(row: Transaction) {
   return row.credit > 0 ? "Sales" : "Other expenses"
-}
-
-function parseCsv(csv: string): Transaction[] {
-  const rows = csv.split(/\r?\n/).filter(Boolean)
-  if (!rows.length) return []
-  const headers = rows[0].split(",").map((h) => h.trim().toLowerCase())
-  const dateIndex = headers.findIndex((h) => h.includes("date"))
-  const descriptionIndex = headers.findIndex((h) => h.includes("description") || h.includes("narrative"))
-  const debitIndex = headers.findIndex((h) => h === "debit" || h.includes("withdrawal"))
-  const creditIndex = headers.findIndex((h) => h === "credit" || h.includes("deposit"))
-  return rows.slice(1).map((line, idx) => {
-    const cols = line.split(",")
-    return {
-      id: `txn-${idx + 1}`,
-      date: parseDate(cols[dateIndex] ?? ""),
-      description: (cols[descriptionIndex] ?? "").trim(),
-      debit: parseAmount(cols[debitIndex] ?? "0"),
-      credit: parseAmount(cols[creditIndex] ?? "0"),
-      reviewed: false,
-    }
-  })
 }
 
 function classifyTransaction(transaction: Transaction) {
@@ -158,10 +127,13 @@ export default function TransactionsPage() {
 
   const handleFile = async (file?: File) => {
     if (!file) return
-    const text = await file.text()
-    const rows = parseCsv(text)
-    setTransactions(rows)
-    if (!userId || !rows.length) return
+    const parsed = parseBankCsv(await file.text())
+    if (parsed.error) {
+      setSyncStatus(parsed.error)
+      return
+    }
+    const rows: Transaction[] = parsed.rows.map((row, idx) => ({ ...row, id: `txn-${idx + 1}`, reviewed: false }))
+    if (!userId) return
     const response = await fetch("/api/ingest", {
       method: "POST",
       headers: {
@@ -180,7 +152,10 @@ export default function TransactionsPage() {
       }),
     })
     const body = await response.json()
-    setSyncStatus(response.ok ? `Saved ${body.inserted} rows` : "Ingest failed")
+    const skippedNote =
+      (parsed.skipped ? `, skipped ${parsed.skipped} unreadable row(s)` : "") +
+      (body.duplicates ? `, ${body.duplicates} already saved` : "")
+    setSyncStatus(response.ok ? `Saved ${body.inserted} rows${skippedNote}` : "Saving failed")
   }
 
   const uploadImage = async (file?: File) => {
@@ -286,7 +261,7 @@ export default function TransactionsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Upload transactions</CardTitle>
-          <CardDescription>Import CSV using DD/MM/YYYY and debit/credit columns.</CardDescription>
+          <CardDescription>Import a bank statement CSV: a date column plus Amount, or Debit/Credit (Paid out/Paid in) columns.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <label
@@ -300,7 +275,7 @@ export default function TransactionsPage() {
           >
             Drag and drop CSV here, or click to select file
           </label>
-          <Input id="csv-input" type="file" accept=".csv" className="hidden" onChange={(e) => handleFile(e.target.files?.[0])} />
+          <Input id="csv-input" type="file" accept=".csv" className="hidden" onChange={(e) => { void handleFile(e.target.files?.[0]); e.target.value = "" }} />
           <Input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => uploadImage(e.target.files?.[0])} />
           <div className="flex flex-wrap items-center gap-2">
             <Select value={taxYear} onValueChange={setTaxYear}>
