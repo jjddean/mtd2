@@ -1,3 +1,5 @@
+import { withConnectRetry } from "@/lib/net/retry";
+
 export type HmrcEnvironment = "sandbox" | "production";
 
 const HMRC_BASE = {
@@ -49,12 +51,14 @@ export async function hmrcRequest<T = unknown>(req: HmrcRequest): Promise<HmrcRe
   if (getEnvironment() === "sandbox" && req.testScenario) {
     headers["Gov-Test-Scenario"] = req.testScenario;
   }
-  const response = await fetch(`${getHmrcBaseUrl()}${req.path}`, {
-    method: req.method,
-    headers,
-    body: req.body === undefined ? undefined : JSON.stringify(req.body),
-    cache: "no-store",
-  });
+  const response = await withConnectRetry(() =>
+    fetch(`${getHmrcBaseUrl()}${req.path}`, {
+      method: req.method,
+      headers,
+      body: req.body === undefined ? undefined : JSON.stringify(req.body),
+      cache: "no-store",
+    }),
+  );
   const correlationId = response.headers.get("X-CorrelationId");
   const text = await response.text();
   let json: unknown = null;
@@ -73,16 +77,19 @@ export async function hmrcRequest<T = unknown>(req: HmrcRequest): Promise<HmrcRe
 }
 
 async function tokenRequest(params: Record<string, string>) {
-  const response = await fetch(`${getHmrcBaseUrl()}/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: process.env.HMRC_CLIENT_ID ?? "",
-      client_secret: process.env.HMRC_CLIENT_SECRET ?? "",
-      ...params,
-    }).toString(),
-    cache: "no-store",
-  });
+  const body = new URLSearchParams({
+    client_id: process.env.HMRC_CLIENT_ID ?? "",
+    client_secret: process.env.HMRC_CLIENT_SECRET ?? "",
+    ...params,
+  }).toString();
+  const response = await withConnectRetry(() =>
+    fetch(`${getHmrcBaseUrl()}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+      cache: "no-store",
+    }),
+  );
   if (!response.ok) {
     // OAuth error bodies carry only error codes/descriptions, never credentials.
     const err = (await response.json().catch(() => ({}))) as { error?: string; error_description?: string };
