@@ -5,6 +5,7 @@ import {
   SidebarInset,
   SidebarProvider,
 } from "@/components/ui/sidebar"
+import { getEnvironment } from "@/lib/hmrc/client"
 
 export default function DashboardLayout({
   children,
@@ -21,7 +22,7 @@ export default function DashboardLayout({
       }
       className="group/layout"
     >
-      <AppSidebar variant="inset" />
+      <AppSidebar variant="inset" sandbox={getEnvironment() === "sandbox"} />
       <SidebarInset>
         <LoadingBar />
         <SiteHeader />

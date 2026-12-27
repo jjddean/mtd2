@@ -54,6 +54,7 @@ const data = {
       title: "Year End",
       url: "/dashboard/year-end",
       icon: IconFileText,
+      sandboxOnly: true,
     },
     {
       title: "Agents",
@@ -76,11 +77,13 @@ const data = {
       title: "Sandbox journey",
       url: "/dashboard/sandbox",
       icon: IconRobot,
+      sandboxOnly: true,
     },
   ],
 }
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+export function AppSidebar({ sandbox, ...props }: React.ComponentProps<typeof Sidebar> & { sandbox: boolean }) {
+  const visible = <T extends { sandboxOnly?: boolean }>(items: T[]) => items.filter((item) => sandbox || !item.sandboxOnly)
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
@@ -99,8 +102,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={data.navMain} />
-        <NavSecondary items={data.navSecondary} className="mt-auto" />
+        <NavMain items={visible(data.navMain)} />
+        <NavSecondary items={visible(data.navSecondary)} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
         <NavUser />

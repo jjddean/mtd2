@@ -3,6 +3,7 @@ import { retrieveCalculation, triggerCalculation, type TriggerCalculationType } 
 import { errorResponse, hmrcRouteContext, RouteError } from "@/lib/hmrc/route-helpers";
 import { isTaxYear } from "@/lib/hmrc/tax-periods";
 import { writeTrailLog } from "@/lib/trail-log";
+import { getEnvironment } from "@/lib/hmrc/client";
 
 const TYPES: TriggerCalculationType[] = ["in-year", "intent-to-finalise", "intent-to-amend"];
 
@@ -15,6 +16,9 @@ export async function POST(request: Request) {
     const calculationType = String(body?.calculationType ?? "") as TriggerCalculationType;
     if (!isTaxYear(taxYear) || !TYPES.includes(calculationType)) {
       throw new RouteError(400, "INVALID_REQUEST", `taxYear and calculationType (${TYPES.join(", ")}) are required`);
+    }
+    if (calculationType !== "in-year" && getEnvironment() === "production") {
+      throw new RouteError(404, "NOT_FOUND", "Not available"); // year-end calculations are sandbox only
     }
     const calculationId = await triggerCalculation(ctx.hmrc, ctx.nino, taxYear, calculationType);
     await writeTrailLog({ action: "hmrc_calculation_triggered", entity: "calculation", entityId: calculationId, meta: { taxYear, calculationType } });
