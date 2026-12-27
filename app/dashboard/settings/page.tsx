@@ -108,7 +108,13 @@ export default function SettingsPage() {
             <span className="text-sm">Status</span>
             <Badge>{connected ? "Connected" : "Not connected"}</Badge>
           </div>
-          <div className="text-sm">Expiry countdown: {expiryMinutes} minutes</div>
+          <div className="text-sm">
+            {!connected
+              ? "Access token: none"
+              : expiryMinutes > 0
+                ? `Access token valid for ${expiryMinutes} more minutes`
+                : "Access token expired; it renews automatically on the next HMRC request"}
+          </div>
           <div className="text-sm">NINO: {currentBusiness?.nino ?? "Not set"}</div>
           <div className="text-sm">UTR: {currentBusiness?.utr ?? "Not set"}</div>
           <div className="md:col-span-2">
