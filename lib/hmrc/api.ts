@@ -1,5 +1,5 @@
 // HMRC MTD Income Tax API wrappers. Versions confirmed against the HMRC sandbox on 2026-12-08:
-// Business Details 2.0, Obligations 3.0, Self-Employment Business 5.0, Individual Calculations 8.0.
+// Business Details 2.0, Obligations 3.0, Self-Employment Business 5.0, Individual Calculations 9.0.
 import { hmrcRequest } from "./client";
 
 type Ctx = { token: string; fraudHeaders: Record<string, string> };
@@ -95,7 +95,7 @@ export async function triggerCalculation(ctx: Ctx, nino: string, taxYear: string
   const res = await hmrcRequest<{ calculationId: string }>({
     ...ctx,
     method: "POST",
-    version: "8.0",
+    version: "9.0",
     path: `/individuals/calculations/${enc(nino)}/self-assessment/${enc(taxYear)}/trigger/${enc(calculationType)}`,
   });
   if (!res.data?.calculationId) {
@@ -108,7 +108,7 @@ export async function retrieveCalculation(ctx: Ctx, nino: string, taxYear: strin
   const res = await hmrcRequest<Record<string, unknown>>({
     ...ctx,
     method: "GET",
-    version: "8.0",
+    version: "9.0",
     path: `/individuals/calculations/${enc(nino)}/self-assessment/${enc(taxYear)}/${enc(calculationId)}`,
   });
   return res.data;
@@ -124,7 +124,7 @@ export async function submitFinalDeclaration(
   return await hmrcRequest({
     ...ctx,
     method: "POST",
-    version: "8.0",
+    version: "9.0",
     path: `/individuals/calculations/${enc(nino)}/self-assessment/${enc(taxYear)}/${enc(calculationId)}/${enc(calculationType)}`,
   });
 }
