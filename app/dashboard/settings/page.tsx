@@ -22,7 +22,7 @@ export default function SettingsPage() {
   const [expiresAt, setExpiresAt] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [connectionMessage, setConnectionMessage] = useState("")
-  const [fphResult, setFphResult] = useState<{ missing: string[]; headers: Record<string, string> } | null>(null)
+  const [fphResult, setFphResult] = useState<{ missing: string[]; headers: Record<string, string>; hmrc?: unknown } | null>(null)
   const [retentionDays, setRetentionDays] = useState("90")
   const [retentionResult, setRetentionResult] = useState("")
 
@@ -50,7 +50,7 @@ export default function SettingsPage() {
       headers: { "X-FPH-Context": JSON.stringify(getHeaders()) },
     })
     const body = await response.json()
-    setFphResult(response.ok ? { missing: body.missing ?? [], headers: body.headers ?? {} } : { missing: [body.error ?? "Check failed"], headers: {} })
+    setFphResult(response.ok ? { missing: body.missing ?? [], headers: body.headers ?? {}, hmrc: body.hmrc } : { missing: [body.error ?? "Check failed"], headers: {} })
   }
 
   const disconnect = async () => {
@@ -138,7 +138,7 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Fraud prevention headers</CardTitle>
-          <CardDescription>The headers this browser would send to HMRC (local check, does not call HMRC).</CardDescription>
+          <CardDescription>The headers this browser would send to HMRC. In the sandbox, HMRC&apos;s test API checks them too.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
           <div>
@@ -150,6 +150,12 @@ export default function SettingsPage() {
               <pre className="overflow-x-auto rounded-md border p-3 text-xs">
                 {Object.entries(fphResult.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}
               </pre>
+              {fphResult.hmrc ? (
+                <>
+                  <div className="font-medium">HMRC Test Fraud Prevention Headers API</div>
+                  <pre className="overflow-x-auto rounded-md border p-3 text-xs">{JSON.stringify(fphResult.hmrc, null, 2)}</pre>
+                </>
+              ) : null}
             </div>
           ) : null}
         </CardContent>
