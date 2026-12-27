@@ -56,7 +56,10 @@ export async function getIncomeExpenditureObligations(
     return res.data ?? { obligations: [] };
   } catch (error) {
     // HMRC answers 404 when there are no obligations for the query: that is an empty list, not an error.
-    if (error instanceof HmrcError && error.status === 404) return { obligations: [] };
+    if (error instanceof HmrcError && error.status === 404) {
+      console.info(`[hmrc obligations] none found (${error.code})`);
+      return { obligations: [] };
+    }
     throw error;
   }
 }

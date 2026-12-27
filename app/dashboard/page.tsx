@@ -21,6 +21,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+
+function previousTaxYear(taxYear: string) {
+  const start = Number(taxYear.slice(0, 4)) - 1
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`
+}
 
 type Obligation = {
   key: string
@@ -52,12 +58,14 @@ export default function Page() {
   const isConnected = Boolean(hmrcStatus?.connected)
   const [obligations, setObligations] = useState<Obligation[]>([])
   const [obligationsError, setObligationsError] = useState("")
-  const taxYear = currentTaxYear()
+  const thisYear = currentTaxYear()
+  const [taxYear, setTaxYear] = useState(thisYear)
 
   useEffect(() => {
     if (businesses === undefined || hmrcStatus === undefined) return
     const run = async () => {
       if (!hmrcStatus.connected) return
+      setObligations([])
       if (!currentBusiness?.businessId) {
         router.push("/dashboard/onboarding")
         return
@@ -119,6 +127,21 @@ export default function Page() {
           )}
         </CardContent>
       </Card>
+      {isConnected ? (
+        <div className="mb-4 flex items-center gap-3">
+          <span className="text-sm font-medium">Obligations for</span>
+          <Select value={taxYear} onValueChange={setTaxYear}>
+            <SelectTrigger className="w-32" aria-label="Tax year">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[previousTaxYear(thisYear), thisYear].map((ty) => (
+                <SelectItem key={ty} value={ty}>{ty}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
       {obligationsError ? (
         <Card className="mb-4">
           <CardContent className="text-sm text-destructive pt-6">Could not load obligations: {obligationsError}</CardContent>
