@@ -9,7 +9,7 @@ export async function GET(request: Request) {
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const fraudHeaders = requireFphContext(request);
+  const fraudHeaders = await requireFphContext(request);
   if (!fraudHeaders) {
     return NextResponse.json({ error: "Missing X-FPH-Context" }, { status: 400 });
   }
@@ -36,7 +36,7 @@ export async function DELETE(request: Request) {
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const fraudHeaders = requireFphContext(request);
+  const fraudHeaders = await requireFphContext(request);
   if (!fraudHeaders) {
     return NextResponse.json({ error: "Missing X-FPH-Context" }, { status: 400 });
   }

@@ -73,7 +73,7 @@ export async function POST(request: Request) {
   try {
     assertSandbox();
     if (!(await requireClerkUser())) throw new RouteError(401, "UNAUTHORIZED", "Sign in required");
-    const fraudHeaders = requireFphContext(request);
+    const fraudHeaders = await requireFphContext(request);
     if (!fraudHeaders) throw new RouteError(400, "MISSING_FPH", "Missing X-FPH-Context");
     const body = await request.json().catch(() => ({}));
     const nino = String(body?.nino ?? "").replace(/\s+/g, "").toUpperCase();
