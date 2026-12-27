@@ -2,6 +2,11 @@ import { auth } from "@clerk/nextjs/server";
 import { ConvexHttpClient } from "convex/browser";
 import { withConnectRetry } from "@/lib/net/retry";
 
+function isClerkNetworkError(error: unknown) {
+  const e = error as { clerkError?: boolean; status?: number } | null;
+  return Boolean(e?.clerkError) && e?.status === undefined;
+}
+
 // Server-side Convex client that retries calls whose connection was never made.
 class RetryingConvexHttpClient extends ConvexHttpClient {
   query: ConvexHttpClient["query"] = (...args) => withConnectRetry(() => super.query(...args));
@@ -17,7 +22,8 @@ export async function getUserConvex() {
     throw new Error("NEXT_PUBLIC_CONVEX_URL not set");
   }
   const { getToken } = await auth();
-  const token = await getToken({ template: "convex" });
+  // A Clerk error with no HTTP status means the request to Clerk never got a response (network); retry those.
+  const token = await withConnectRetry(() => getToken({ template: "convex" }), 3, 500, isClerkNetworkError);
   if (!token) {
     throw new Error("No Convex auth token for current user");
   }

@@ -66,6 +66,11 @@ function parseAmount(raw: string) {
   return Number.isNaN(value) ? 0 : value
 }
 
+// Category shown (and saved on review) when the user has not picked one.
+function defaultCategory(row: Transaction) {
+  return row.credit > 0 ? "Sales" : "Other expenses"
+}
+
 function parseCsv(csv: string): Transaction[] {
   const rows = csv.split(/\r?\n/).filter(Boolean)
   if (!rows.length) return []
@@ -262,7 +267,7 @@ export default function TransactionsPage() {
     await markReviewed({
       transactionId: row._id as any,
       reviewed: Boolean(patch.reviewed ?? row.reviewed),
-      category: patch.category ?? row.category,
+      category: patch.category ?? row.category ?? defaultCategory(row),
       vatCode: patch.vatCode ?? row.vatCode,
       confidence: patch.confidence ?? row.confidence,
       reasoning: patch.reasoning ?? row.reasoning,
@@ -409,7 +414,7 @@ export default function TransactionsPage() {
                     <TableCell className="text-right">{row.credit.toFixed(2)}</TableCell>
                     <TableCell>
                       <Select
-                        value={row.category ?? "Other expenses"}
+                        value={row.category ?? defaultCategory(row)}
                         onValueChange={(value) => persistRow(row, { category: value })}
                       >
                         <SelectTrigger className="w-44">

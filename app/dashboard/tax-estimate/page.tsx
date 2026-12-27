@@ -7,10 +7,17 @@ import { currentTaxYear } from "@/lib/hmrc/tax-periods"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+
+function previousTaxYear(taxYear: string) {
+  const start = Number(taxYear.slice(0, 4)) - 1
+  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`
+}
 
 export default function TaxEstimatePage() {
   const { getHeaders } = useFraudHeaders()
-  const taxYear = currentTaxYear()
+  const thisYear = currentTaxYear()
+  const [taxYear, setTaxYear] = useState(thisYear)
   const [estimate, setEstimate] = useState<CalculationSummary | null>(null)
   const [status, setStatus] = useState("")
   const [error, setError] = useState("")
@@ -44,11 +51,21 @@ export default function TaxEstimatePage() {
     <div className="px-4 lg:px-6">
       <Card>
         <CardHeader>
-          <CardTitle>In-year tax estimate ({taxYear})</CardTitle>
+          <CardTitle>In-year tax estimate</CardTitle>
           <CardDescription>HMRC calculates this from the updates you have submitted so far.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Select value={taxYear} onValueChange={(v) => { setTaxYear(v); setEstimate(null); setError("") }}>
+              <SelectTrigger className="w-32" aria-label="Tax year">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[previousTaxYear(thisYear), thisYear].map((ty) => (
+                  <SelectItem key={ty} value={ty}>{ty}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button onClick={trigger} disabled={busy}>{busy ? "Calculating…" : "Get HMRC estimate"}</Button>
             {status ? <span className="text-muted-foreground text-sm">{status}</span> : null}
           </div>

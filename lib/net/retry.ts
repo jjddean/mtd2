@@ -14,12 +14,17 @@ export function isConnectError(error: unknown): boolean {
   return typeof cause?.code === "string" && CONNECT_ERROR_CODES.has(cause.code);
 }
 
-export async function withConnectRetry<T>(fn: () => Promise<T>, attempts = 3, delayMs = 500): Promise<T> {
+export async function withConnectRetry<T>(
+  fn: () => Promise<T>,
+  attempts = 3,
+  delayMs = 500,
+  shouldRetry: (error: unknown) => boolean = isConnectError,
+): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await fn();
     } catch (error) {
-      if (attempt >= attempts || !isConnectError(error)) throw error;
+      if (attempt >= attempts || !shouldRetry(error)) throw error;
       await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
     }
   }
