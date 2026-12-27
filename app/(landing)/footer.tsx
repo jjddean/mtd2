@@ -26,6 +26,14 @@ const links = [
         title: 'About',
         href: '#',
     },
+    {
+        title: 'Privacy',
+        href: '/privacy',
+    },
+    {
+        title: 'Terms',
+        href: '/terms',
+    },
 ]
 
 export default function FooterSection() {
