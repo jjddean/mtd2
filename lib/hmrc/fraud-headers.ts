@@ -46,12 +46,18 @@ export type ServerContext = {
   vendorIp: string | null;
   userId: string;
   receivedAt: Date;
+  multiFactor?: { type: "TOTP" | "AUTH_CODE" | "OTHER"; verifiedAt: Date; uniqueReference: string } | null;
 };
+
+// HMRC wants UTC "yyyy-MM-ddThh:mmZ" for the multi-factor timestamp.
+function minuteTimestamp(date: Date) {
+  return date.toISOString().slice(0, 16) + "Z";
+}
 
 // Builds the full header set from the browser's values plus what the server knows.
 // Headers with no collectable value are left out (never sent as placeholders). Currently not collectable:
-// Gov-Client-Public-Port (hosting does not expose the client's source port), Gov-Client-Multi-Factor (no MFA),
-// Gov-Vendor-License-IDs (no licences). HMRC requires us to tell them why before omitting these.
+// Gov-Client-Public-Port (hosting does not expose the client's source port), Gov-Client-Multi-Factor (only when the
+// user signed in with a second factor), Gov-Vendor-License-IDs (no licences). HMRC requires us to tell them why before omitting these.
 export function buildFraudHeaders(browser: Record<string, string>, server: ServerContext): Record<string, string> {
   const headers: Record<string, string> = {
     "Gov-Client-Connection-Method": "WEB_APP_VIA_SERVER",
@@ -63,6 +69,11 @@ export function buildFraudHeaders(browser: Record<string, string>, server: Serve
   for (const key of BROWSER_HEADERS) {
     const value = browser[key];
     if (typeof value === "string" && value.trim()) headers[key] = value;
+  }
+  if (server.multiFactor) {
+    const mf = server.multiFactor;
+    headers["Gov-Client-Multi-Factor"] =
+      `type=${enc(mf.type)}&timestamp=${enc(minuteTimestamp(mf.verifiedAt))}&unique-reference=${enc(mf.uniqueReference)}`;
   }
   if (server.clientIp) headers["Gov-Client-Public-IP"] = server.clientIp;
   if (server.vendorIp) headers["Gov-Vendor-Public-IP"] = server.vendorIp;
